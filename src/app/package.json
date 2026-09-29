@@ -1,0 +1,26 @@
+{
+  "name": "sns-vault-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build:core": "node scripts/build-core.mjs",
+    "dev": "vite",
+    "build": "node scripts/build-core.mjs && tsc --noEmit -p . && vite build && node scripts/check-hygiene.mjs",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit -p .",
+    "check:hygiene": "node scripts/check-hygiene.mjs",
+    "check": "npm run typecheck && npm run check:hygiene"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "^5.8.0",
+    "vite": "^7.0.0"
+  }
+}

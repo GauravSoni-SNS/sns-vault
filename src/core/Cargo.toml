@@ -1,0 +1,68 @@
+[package]
+name = "sns_vault_core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+publish = false
+description = "SNS Vault cryptographic core. All key material lives here and nowhere else."
+license = "UNLICENSED"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Everything in the cryptographic path is pinned exactly (Part X §1). Cargo.lock
+# pins the transitive tree. Any bump here is a high-risk dependency review —
+# record it in src/docs/ROADMAP_AND_PHASES.md §5 before merging.
+[dependencies]
+argon2 = { version = "=0.5.3", default-features = false, features = ["alloc", "zeroize"] }
+chacha20poly1305 = { version = "=0.10.1", default-features = false, features = ["alloc"] }
+hkdf = "=0.12.4"
+# X25519 for guardians and sealed relay messages (Part IX). Same dalek lineage as
+# ed25519-dalek, sharing its curve25519-dalek, so it adds almost nothing new.
+x25519-dalek = { version = "=2.0.1", default-features = false, features = ["static_secrets", "zeroize", "alloc"] }
+# BIP-39 wordlist and checksum for the 24-word recovery key (Part V 2). Vendored
+# rather than hand-copied: one wrong word would make vaults unrecoverable, and
+# nobody would find out until somebody needed their key.
+# `unicode-normalization` is deliberately NOT enabled: bip39 pins an older
+# version than the core already uses, and the English wordlist is pure ASCII so
+# normalization buys nothing here. `parse_normalized` is the entry point that
+# expects the caller to have normalized, which `RecoveryKey::from_words` does.
+bip39 = { version = "=3.0.0", default-features = false, features = ["std", "zeroize"] }
+# Ed25519 for account identity keys (Part III 1b), and from L6 the signed manifest.
+ed25519-dalek = { version = "=2.1.1", default-features = false, features = ["std", "zeroize"] }
+# BLAKE3 is the spec's hash for document bodies and the L6 Merkle manifest.
+blake3 = { version = "1", default-features = false }
+sha2 = { version = "=0.10.9", default-features = false }
+zeroize = { version = "=1.9.0", features = ["derive"] }
+getrandom = "=0.2.17"
+unicode-normalization = { version = "=0.1.25", default-features = false }
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+
+# Memory locking (Part VIII §2). Native targets only; the browser has no equivalent.
+[target.'cfg(all(unix, not(target_arch = "wasm32")))'.dependencies]
+libc = "0.2"
+
+[target.'cfg(all(windows, not(target_arch = "wasm32")))'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_Memory"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "=0.2.17", features = ["js"] }
+# Must match the wasm-bindgen-cli version used by the build script exactly.
+wasm-bindgen = "=0.2.100"
+serde-wasm-bindgen = "=0.6.5"
+
+[dev-dependencies]
+hex-literal = "0.4"
+# Test-only: parsing the vendored Wycheproof vector files.
+serde_json = "1"
+
+[profile.release]
+opt-level = 3          # Argon2id at 256 MiB is the hot path; size is secondary
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = true
+
+[profile.test]
+opt-level = 3          # Argon2id tests are unbearably slow unoptimised

@@ -1,0 +1,17 @@
+# Rust
+src/core/target/
+
+# Web
+src/app/node_modules/
+src/app/dist/
+# Generated from src/core by `npm run build:core`; never hand-edited.
+src/app/src/core-pkg/
+
+# Local
+.DS_Store
+Thumbs.db
+*.log
+
+# Server
+src/server/node_modules/
+src/server/.env.local
