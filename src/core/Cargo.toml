@@ -33,7 +33,7 @@ ed25519-dalek = { version = "=2.1.1", default-features = false, features = ["std
 # BLAKE3 is the spec's hash for document bodies and the L6 Merkle manifest.
 blake3 = { version = "1", default-features = false }
 sha2 = { version = "=0.10.9", default-features = false }
-zeroize = { version = "=1.9.0", features = ["derive"] }
+zeroize = { version = "=1.9.1", features = ["derive"] }
 getrandom = "=0.2.17"
 unicode-normalization = { version = "=0.1.25", default-features = false }
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
