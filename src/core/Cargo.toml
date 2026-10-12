@@ -43,7 +43,7 @@ serde = { version = "1", default-features = false, features = ["derive", "std"] 
 libc = "0.2"
 
 [target.'cfg(all(windows, not(target_arch = "wasm32")))'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_System_Memory"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Memory"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "=0.2.17", features = ["js"] }
