@@ -1,5 +1,6 @@
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { call, onEvent } from "../vault/client";
+import { friendly } from "../vault/friendly";
 import { copySecret, type ClearOutcome } from "../vault/clipboard";
 import { loadClipboardTtlMs } from "../vault/settings";
 import { PRESENCE_REQUIRED, type RecordView, type RevealStatus } from "../vault/protocol";
@@ -20,11 +21,14 @@ export function RecordDetail({
   onEdit,
   onDelete,
   onChanged,
+  copyOnOpen = false,
 }: {
   id: string;
   onEdit: () => void;
   onDelete: () => void;
   onChanged?: () => void;
+  /** Opened from the list's copy button: copy the password as soon as it can be. */
+  copyOnOpen?: boolean;
 }) {
   const [rec, setRec] = useState<RecordView | null>(null);
   const [password, setPassword] = useState<string | null>(null);
@@ -43,6 +47,15 @@ export function RecordDetail({
   const load = useCallback(async () => {
     setRec(await call("view", { id }));
   }, [id]);
+
+  // "Copy" from the list: copy once the item is loaded — through the same
+  // checks as the Copy button here, including "confirm it's you".
+  const copiedOnOpen = useRef(false);
+  useEffect(() => {
+    if (!copyOnOpen || !rec || rec.guarded || copiedOnOpen.current) return;
+    copiedOnOpen.current = true;
+    void copyPassword();
+  }, [copyOnOpen, rec]);
 
   useEffect(() => {
     void load();
@@ -81,7 +94,7 @@ export function RecordDetail({
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (msg === PRESENCE_REQUIRED) setPresence({ action });
-      else setError(msg);
+      else setError(friendly(msg));
     }
   }
 
@@ -155,7 +168,7 @@ export function RecordDetail({
       const msg = e instanceof Error ? e.message : String(e);
       setError(
         msg === "SINGLE_GUARDIAN"
-          ? "You have only one guardian. If you lose it, this item can be opened only with your recovery key. Add a second guardian, or choose “Guard with one guardian” to accept that."
+          ? "You have only one guardian. If you lose it, this item can be opened only with your backup words. Add a second guardian, or choose “Guard with one guardian” to accept that."
           : msg,
       );
     } finally {

@@ -183,14 +183,14 @@ export function App() {
       {phase.kind === "recovery-key" && (
         <Door
           title="One last thing"
-          tagline="Your vault is ready. Write down its recovery key — it is the only way back in if you forget your passphrase."
+          tagline="Your vault is ready. Write down its backup words — it is the only way back in if you forget your main password."
           dial="open"
           dialStatus="Vault created"
           showPromises={false}
         >
           <RecoveryKeyCard
             words={phase.words}
-            title="Step 2 of 2 · Your recovery key"
+            title="Step 2 of 2 · Your backup words"
             onDone={() => setPhase({ kind: "unlocked", info: phase.info })}
           />
         </Door>
@@ -198,7 +198,7 @@ export function App() {
       {phase.kind === "restoring" && (
         <Door
           title="Restore a backup"
-          tagline="A backup file and its passphrase are all you need. No account, no server, no old device."
+          tagline="A backup file and its password are all you need. No account, no server, no old device."
           showPromises={false}
         >
           <BackupPanel onClose={() => void refresh()} onRestored={() => window.location.reload()} />

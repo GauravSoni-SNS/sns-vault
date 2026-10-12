@@ -17,7 +17,7 @@ const VERIFY_COUNT = 3;
 
 export function RecoveryKeyCard({
   words,
-  title = "Your recovery key",
+  title = "Your backup words",
   onDone,
 }: {
   words: string;
@@ -50,9 +50,9 @@ export function RecoveryKeyCard({
   if (confirming) {
     return (
       <div className="card narrow">
-        <h1>Check your recovery key</h1>
+        <h1>Check your backup words</h1>
         <p className="muted small">
-          These words are the only way back into this vault if you forget your passphrase. They are shown once.
+          These words are the only way back into this vault if you forget your main password. They are shown once.
         </p>
         {asked.map((i) => (
           <label key={i}>
@@ -86,11 +86,11 @@ export function RecoveryKeyCard({
       <h1>{title}</h1>
       <p>
         Write these 24 words down and keep them somewhere physically safe. Treat them exactly as you would your
-        master passphrase: anyone holding them can open this vault.
+        main password: anyone holding them can open this vault.
       </p>
       <p className="hint warn">
         <strong>This is the only time they will be shown.</strong> The app does not store them and cannot show them
-        to you again — a vault that kept its own recovery key would not have one.
+        to you again — a vault that kept its own backup words would not have one.
       </p>
 
       {revealed ? (

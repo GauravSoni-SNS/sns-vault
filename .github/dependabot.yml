@@ -1,0 +1,27 @@
+# Dependency update proposals. Each one arrives as a pull request and runs the
+# full CI (tests, audits, build) before anything is merged by a person.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /src/core
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm
+    directory: /src/app
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm
+    directory: /src/server
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  # Keeps the SHA-pinned actions in .github/workflows current.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

@@ -1,0 +1,229 @@
+# SNS Vault — continuous integration (L8, web part).
+#
+# Every push and pull request runs the whole test suite, the lints, a
+# production build, dependency audits and a software bill of materials.
+#
+# Supply-chain rules for this file:
+#   * every third-party action is pinned to a full commit SHA, with the release
+#     it came from in a comment — a tag can be moved, a commit cannot;
+#   * the token is read-only; nothing here can push, release or comment;
+#   * tool versions are pinned (Rust, Node, wasm-bindgen) so a build is the same
+#     build tomorrow.
+#
+# Update the pins deliberately (Dependabot proposes them), never by editing a
+# tag back in.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: "1.98.1"
+  NODE_VERSION: "22"
+  # Must match the wasm-bindgen crate in src/core/Cargo.lock (build-core.mjs checks).
+  WASM_BINDGEN_VERSION: "0.2.100"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  core:
+    name: Crypto core — tests and lints
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/core
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+          components: clippy
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: src/core
+      - name: Tests
+        run: cargo test --locked
+      - name: Clippy (native)
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Clippy (WebAssembly)
+        run: cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
+
+  web:
+    name: Web app — typecheck, hygiene, production build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: src/core
+          cache-bin: "true"
+      - name: Install wasm-bindgen CLI
+        working-directory: .
+        run: |
+          if ! wasm-bindgen --version 2>/dev/null | grep -q "$WASM_BINDGEN_VERSION"; then
+            cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
+          fi
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: src/app/package-lock.json
+      - run: npm ci
+      - name: Unit tests
+        run: npm test
+      # Builds the WebAssembly core, typechecks, bundles and runs the hygiene
+      # gate (no secrets, no debug leftovers, no forbidden APIs) — the same
+      # command a release uses.
+      - name: Production build
+        run: npm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-dist
+          path: src/app/dist
+          retention-days: 14
+
+  server:
+    name: Server — API tests against PostgreSQL
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/server
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sns_owner
+          POSTGRES_PASSWORD: ci-owner-password
+          POSTGRES_DB: sns_vault
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sns_owner -d sns_vault"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Throwaway credentials for the CI database container only.
+      PG_HOST: 127.0.0.1
+      PG_PORT: "5432"
+      PG_DATABASE: sns_vault
+      PG_OWNER_USER: sns_owner
+      PG_OWNER_PASSWORD: ci-owner-password
+      PG_APP_USER: sns_app
+      PG_APP_PASSWORD: ci-app-password
+      # The suite registers many accounts from one address; the production
+      # limits would (correctly) refuse it.
+      SNS_REGISTER_LIMIT_PER_HOUR: "500"
+      SNS_ACCOUNT_KEY_LIMIT: "200"
+      SNS_LOGIN_OPTIONS_LIMIT: "500"
+      SNS_PAIRING_REDEEM_LIMIT: "500"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: src/server/package-lock.json
+      - run: npm ci
+      - name: Least-privilege application role
+        run: |
+          PGPASSWORD="$PG_OWNER_PASSWORD" psql -h "$PG_HOST" -U "$PG_OWNER_USER" -d "$PG_DATABASE" -v ON_ERROR_STOP=1 <<SQL
+          CREATE ROLE ${PG_APP_USER} LOGIN PASSWORD '${PG_APP_PASSWORD}' NOINHERIT;
+          REVOKE ALL ON SCHEMA public FROM PUBLIC;
+          GRANT USAGE ON SCHEMA public TO ${PG_APP_USER};
+          SQL
+      - name: Migrations
+        run: npm run migrate
+      - name: Tests
+        run: npm test
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: src/core
+          cache-bin: "true"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Rust advisories (RustSec)
+        working-directory: src/core
+        run: |
+          command -v cargo-audit >/dev/null || cargo install cargo-audit --locked
+          cargo audit
+      # Anything shipped to users must be clean at every severity; build-only
+      # tools must be clean at high and above.
+      - name: npm — shipped dependencies
+        run: |
+          (cd src/app && npm audit --omit=dev)
+          (cd src/server && npm audit --omit=dev)
+      - name: npm — build tools
+        run: |
+          (cd src/app && npm audit --audit-level=high)
+          (cd src/server && npm audit --audit-level=high)
+
+  sbom:
+    name: Software bill of materials
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: src/core
+          cache-bin: "true"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: CycloneDX — web app and server (shipped dependencies)
+        run: |
+          mkdir -p sbom
+          (cd src/app && npm ci --ignore-scripts && npm sbom --sbom-format cyclonedx --omit dev > ../../sbom/web-app.cdx.json)
+          (cd src/server && npm ci --ignore-scripts && npm sbom --sbom-format cyclonedx --omit dev > ../../sbom/server.cdx.json)
+      - name: CycloneDX — crypto core
+        working-directory: src/core
+        run: |
+          command -v cargo-cyclonedx >/dev/null || cargo install cargo-cyclonedx --locked
+          cargo cyclonedx --format json --override-filename core.cdx
+          mv core.cdx.json ../../sbom/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom
+          retention-days: 90

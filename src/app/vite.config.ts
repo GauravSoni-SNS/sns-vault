@@ -25,6 +25,8 @@ const CSP = [
   "media-src 'self' blob:",
   "frame-src blob:",
   "font-src 'self'",
+  // The installable-app description (manifest.webmanifest).
+  "manifest-src 'self'",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",

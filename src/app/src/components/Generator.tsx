@@ -56,7 +56,7 @@ export function Generator({ onUse }: { onUse: (password: string) => void }) {
             </label>
           ))}
         </div>
-        <div className="muted small">{error ?? `≈ ${Math.floor(bits)} bits of entropy`}</div>
+        <div className="muted small">{error ?? `${strengthWord(bits)} · ≈ ${Math.floor(bits)} bits`}</div>
       </div>
       <div className="row">
         <button type="button" onClick={() => regenerate(opts)}>
@@ -68,4 +68,12 @@ export function Generator({ onUse }: { onUse: (password: string) => void }) {
       </div>
     </div>
   );
+}
+
+/** Plain words for a generated password's strength. Bits are for the curious; this is for everyone. */
+function strengthWord(bits: number): string {
+  if (bits >= 100) return "Very strong — not guessable";
+  if (bits >= 72) return "Strong";
+  if (bits >= 50) return "Fair — make it longer";
+  return "Weak — make it longer";
 }

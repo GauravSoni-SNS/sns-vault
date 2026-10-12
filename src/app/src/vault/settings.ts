@@ -127,3 +127,47 @@ export function savePresencePolicy(p: PresencePolicy): void {
     // Not worth interrupting anyone over.
   }
 }
+
+// ---------------------------------------------------------------- home page
+//
+// Two small per-browser facts the home page uses to guide someone through
+// setting up: when this browser last saved a backup file, and whether they
+// have put the checklist away. Neither is secret; both are conveniences, so a
+// private window that cannot store them simply shows the checklist again.
+
+const BACKUP_KEY = "sns_vault.last_backup.v1";
+const CHECKLIST_KEY = "sns_vault.checklist_hidden.v1";
+
+export function loadLastBackupAt(): number | null {
+  try {
+    const n = Number(localStorage.getItem(BACKUP_KEY));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastBackupAt(at: number): void {
+  try {
+    localStorage.setItem(BACKUP_KEY, String(at));
+  } catch {
+    /* a convenience, not a record */
+  }
+}
+
+export function loadChecklistHidden(): boolean {
+  try {
+    return localStorage.getItem(CHECKLIST_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveChecklistHidden(hidden: boolean): void {
+  try {
+    if (hidden) localStorage.setItem(CHECKLIST_KEY, "1");
+    else localStorage.removeItem(CHECKLIST_KEY);
+  } catch {
+    /* a convenience, not a record */
+  }
+}

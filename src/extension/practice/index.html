@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Practice login — SNS Vault test page</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; background: #eef1f5; margin: 0; display: grid; place-items: center; min-height: 100vh; }
+      .card { background: #fff; padding: 28px 32px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.08); width: 340px; }
+      h1 { font-size: 20px; margin: 0 0 4px; }
+      p { color: #555; margin: 0 0 18px; font-size: 14px; }
+      label { display: block; font-size: 14px; margin: 12px 0 4px; }
+      input { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #c8ced8; border-radius: 8px; font: inherit; }
+      button { margin-top: 18px; width: 100%; padding: 11px; border: 0; border-radius: 8px; background: #2457d6; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+      nav { margin-top: 16px; font-size: 14px; }
+      #done { display: none; }
+    </style>
+  </head>
+  <body>
+    <!-- A pretend website for trying the extension. Nothing here is sent anywhere. -->
+    <div class="card" id="login">
+      <h1>Practice Bank</h1>
+      <p>A pretend site for testing SNS Vault. Use made-up details only.</p>
+      <form id="form">
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" autocomplete="username" placeholder="test@example.com" required />
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required />
+        <button type="submit">Sign in</button>
+      </form>
+      <nav><a href="signup.html">Create an account instead</a></nav>
+    </div>
+    <div class="card" id="done">
+      <h1>Signed in ✓</h1>
+      <p>(Pretend.) SNS Vault should now be asking whether to save this login, in the top-right corner.</p>
+      <nav><a href="index.html">Sign in again</a></nav>
+    </div>
+    <script>
+      document.getElementById("form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        document.getElementById("login").style.display = "none";
+        document.getElementById("done").style.display = "block";
+      });
+    </script>
+  </body>
+</html>

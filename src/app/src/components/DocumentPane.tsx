@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { call } from "../vault/client";
-import type { FileSummary } from "../vault/protocol";
+import { type FileSummary, PRESENCE_REQUIRED } from "../vault/protocol";
+import { PresencePrompt } from "./PresencePrompt";
 
 // Decrypted document bytes are rendered from an in-memory blob URL, which is
 // revoked as soon as the viewer closes. A browser has no equivalent of the
@@ -32,6 +33,9 @@ export function DocumentPane({ file, onDeleted }: { file: FileSummary; onDeleted
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [downloadWarning, setDownloadWarning] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Opening shows the contents, so the "confirm it's you" check applies: ask,
+  // then carry on with what was being done.
+  const [askPresence, setAskPresence] = useState<(() => void) | null>(null);
   const urlRef = useRef<string | null>(null);
 
   const revoke = () => {
@@ -66,7 +70,11 @@ export function DocumentPane({ file, onDeleted }: { file: FileSummary; onDeleted
       else if (doc.mimeType === "application/pdf") setViewer({ kind: "pdf", url });
       else setViewer({ kind: "unsupported" });
     } catch (e) {
-      setViewer({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg === PRESENCE_REQUIRED) {
+        setViewer({ kind: "none" });
+        setAskPresence(() => () => void open());
+      } else setViewer({ kind: "error", message: msg });
     }
   }
 
@@ -83,7 +91,9 @@ export function DocumentPane({ file, onDeleted }: { file: FileSummary; onDeleted
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
       setDownloadWarning(false);
     } catch (e) {
-      setViewer({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg === PRESENCE_REQUIRED) setAskPresence(() => () => void download());
+      else setViewer({ kind: "error", message: msg });
     } finally {
       setBusy(false);
     }
@@ -133,6 +143,18 @@ export function DocumentPane({ file, onDeleted }: { file: FileSummary; onDeleted
           </>
         )}
       </div>
+
+      {askPresence && (
+        <PresencePrompt
+          reason="Quick check before opening this document."
+          onConfirmed={() => {
+            const next = askPresence;
+            setAskPresence(null);
+            next();
+          }}
+          onCancel={() => setAskPresence(null)}
+        />
+      )}
 
       {downloadWarning && (
         <div className="danger-zone">

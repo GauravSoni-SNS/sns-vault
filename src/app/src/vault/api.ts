@@ -143,7 +143,15 @@ export const endpoints = {
   keyRegister: (challengeId: string, label: string, publicKey: string, signature: string) =>
     api.post<{ userId: string }>("/auth/key/register", { challengeId, label, publicKey, signature }),
   keyVerify: (challengeId: string, label: string, signature: string) =>
-    api.post<{ userId: string }>("/auth/key/verify", { challengeId, label, signature }),
+    api.post<{ userId?: string; twoFactorRequired?: true; ticket?: string }>("/auth/key/verify", { challengeId, label, signature }),
+
+  // Two-step sign-in (server-side authenticator codes for the account).
+  twoFactorVerify: (ticket: string, code: string) =>
+    api.post<{ userId: string; usedRecoveryCode: boolean }>("/auth/2fa/verify", { ticket, code }),
+  twoFactorStatus: () => api.get<{ enabled: boolean; recoveryCodesLeft: number }>("/auth/2fa"),
+  twoFactorSetup: () => api.post<{ secret: string; uri: string }>("/auth/2fa/setup"),
+  twoFactorEnable: (code: string) => api.post<{ recoveryCodes: string[] }>("/auth/2fa/enable", { code }),
+  twoFactorDisable: (code: string) => api.post<{ ok: true }>("/auth/2fa/disable", { code }),
 
   getVault: () => api.get<ServerVault>("/vault"),
   createVault: (formatVersion: number, keyGeneration: number, header: string) =>

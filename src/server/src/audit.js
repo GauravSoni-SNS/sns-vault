@@ -32,6 +32,12 @@ export const EVENTS = new Set([
   "sync.pushed",
   "sync.rejected",
   "rate_limit.tripped",
+  "2fa.challenged",
+  "2fa.passed",
+  "2fa.failed",
+  "2fa.recovery_code_used",
+  "2fa.enabled",
+  "2fa.disabled",
 ]);
 
 /**

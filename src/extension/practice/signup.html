@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Practice sign-up — SNS Vault test page</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; background: #eef1f5; margin: 0; display: grid; place-items: center; min-height: 100vh; }
+      .card { background: #fff; padding: 28px 32px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.08); width: 340px; }
+      h1 { font-size: 20px; margin: 0 0 4px; }
+      p { color: #555; margin: 0 0 18px; font-size: 14px; }
+      label { display: block; font-size: 14px; margin: 12px 0 4px; }
+      input { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #c8ced8; border-radius: 8px; font: inherit; }
+      button { margin-top: 18px; width: 100%; padding: 11px; border: 0; border-radius: 8px; background: #1d8a52; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+      nav { margin-top: 16px; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <!-- A pretend sign-up form (two new-password fields) for trying the extension. -->
+    <div class="card">
+      <h1>Practice Bank — new account</h1>
+      <p>Use made-up details only.</p>
+      <form action="index.html" method="get">
+        <label for="user">Username</label>
+        <input id="user" name="user" type="text" autocomplete="username" required />
+        <label for="pw">Choose a password</label>
+        <input id="pw" name="pw" type="password" autocomplete="new-password" required />
+        <label for="pw2">Type it again</label>
+        <input id="pw2" name="pw2" type="password" autocomplete="new-password" required />
+        <button type="submit">Create account</button>
+      </form>
+      <nav><a href="index.html">I already have an account</a></nav>
+    </div>
+  </body>
+</html>

@@ -29,6 +29,7 @@ import {
   MAX_INLINE_VIEW_BYTES,
   PRESENCE_DEFAULT,
   PRESENCE_REQUIRED,
+  TWO_FACTOR_REQUIRED,
   type PresencePolicy,
   accountLabelError,
   foldLabel,
@@ -40,10 +41,14 @@ import {
   type RecordView,
   type Request,
   type Response,
+  type Summary,
   type UnlockInfo,
 } from "./protocol";
 import * as backoff from "./backoff";
 import * as devices from "./devices";
+import * as methods from "./presence-methods";
+import { checkHealth } from "./health";
+import { canFill, decideSave, lookalikeOf, siteOf, titleFor } from "./logins";
 import * as integrity from "./integrity";
 import * as sync from "./sync";
 import * as store from "./storage";
@@ -122,6 +127,9 @@ function lock(reason: LockReason | null): void {
   v?.lock();
   presenceUntil = 0;
   trustUntil = 0;
+  dropSecondStep();
+  methods.reset();
+  linkedThisSession = false;
   freshlyCreated = false;
   if (v && reason) emit({ event: "locked", reason });
 }
@@ -144,6 +152,31 @@ async function autoSync(): Promise<void> {
   // Quietly skipped without an account, and never while an integrity fault is
   // latched — that waits for the person, not for a timer.
   if (!vault || integrityFault || !(await sync.isAuthenticated())) return;
+  await ensureLinked();
+  syncSoon();
+}
+
+/**
+ * Make sure the server holds this vault's header before syncing. A vault made
+ * before its account existed has nothing on the server yet; without this, only
+ * the "Sync now" button would ever create it, and nothing would sync by itself.
+ */
+let linkedThisSession = false;
+async function ensureLinked(): Promise<void> {
+  if (linkedThisSession || !vault) return;
+  try {
+    await sync.linkVault(vault.header(), 1, 1);
+    linkedThisSession = true;
+  } catch {
+    /* the sync that follows reports why */
+  }
+}
+
+/** Just signed in or created the account: put the vault on the server now, not in a minute. */
+async function startSyncingAfterSignIn(): Promise<void> {
+  if (!vault) return;
+  linkedThisSession = false;
+  await ensureLinked();
   syncSoon();
 }
 
@@ -458,6 +491,19 @@ const b64 = {
  * before `derive` returns, on the success path and the failure path alike. The
  * signing key never leaves this function: it is used once and freed.
  */
+/**
+ * A sign-in waiting for its second step. For "sign in and open" it also holds
+ * the copy of the passphrase that will open the vault once the code is right —
+ * zeroed the moment it is used, abandoned, or replaced.
+ */
+let pendingSecondStep: { ticket: string; at: number; forVault: Uint8Array | null } | null = null;
+const SECOND_STEP_TTL_MS = 5 * 60_000;
+
+function dropSecondStep(): void {
+  pendingSecondStep?.forVault?.fill(0);
+  pendingSecondStep = null;
+}
+
 async function accountCeremony(
   purpose: "key_register" | "key_login",
   rawLabel: string,
@@ -522,7 +568,13 @@ async function accountCeremony(
     if (purpose === "key_register") {
       await endpoints.keyRegister(options.challengeId, label, b64.encode(key.publicKey()), b64.encode(signature));
     } else {
-      await endpoints.keyVerify(options.challengeId, label, b64.encode(signature));
+      const out = await endpoints.keyVerify(options.challengeId, label, b64.encode(signature));
+      if (out.twoFactorRequired && out.ticket) {
+        // Passphrase step passed; no session yet. Keep the ticket (worker
+        // memory only, 5 minutes) for the code the person types next.
+        pendingSecondStep = { ticket: out.ticket, at: Date.now(), forVault: null };
+        throw new Error(TWO_FACTOR_REQUIRED);
+      }
     }
   } finally {
     key.free();
@@ -891,6 +943,71 @@ const handlers: { [M in Method]: Handler<M> } = {
     return out;
   },
 
+  /**
+   * "Save this login?" — what to ask after someone signs in on a website
+   * (SAVE_AND_FILL_PLAN.md §4.3). Saved passwords for that site are compared
+   * here, inside the worker; only the decision goes back. Guarded items are
+   * left out: their passwords open only with a guardian.
+   */
+  loginDecide({ url, username, password }) {
+    const v = requireVault();
+    const site = siteOf(url)?.site;
+    const saved = site
+      ? (v.search("") as Summary[])
+          .filter((s) => !s.guarded && siteOf(s.url)?.site === site)
+          .map((s) => ({ id: s.id, url: s.url, username: s.username, password: v.reveal(s.id) as string }))
+      : [];
+    return decideSave({ url, username, password }, saved, new Set());
+  },
+
+  /**
+   * Saved logins that may be filled on this page (exact site; https never
+   * offered on http), and whether the page imitates one of the saved sites.
+   * No passwords: those come one at a time from loginFill.
+   */
+  loginMatches({ url }) {
+    const v = requireVault();
+    const all = v.search("") as Summary[];
+    const matches = all
+      .filter((s) => canFill(s.url, url))
+      .map((s) => ({ id: s.id, title: s.title, username: s.username, guarded: s.guarded }));
+    const lookalike = matches.length === 0 ? lookalikeOf(url, all.map((s) => s.url)) : null;
+    return { matches, lookalike };
+  },
+
+  /**
+   * One login's username and password, to fill into a page. The site is
+   * checked again here — the caller's word is not enough — and the same
+   * "confirm it's you" rule as Show applies.
+   */
+  loginFill({ id, url }) {
+    const v = requireVault();
+    const view = v.view(id) as RecordView;
+    if (!canFill(view.url, url)) throw new Error("That login belongs to a different site.");
+    if (view.guarded) throw new Error("This login is protected by your second device. Open it in the vault.");
+    if (presence.enabled && Date.now() > presenceUntil) throw new Error(PRESENCE_REQUIRED);
+    return { username: view.username, password: v.reveal(id) as string };
+  },
+
+  /** Save a login caught on a website: a new item, or a new password on an existing one. */
+  async loginSave({ url, username, password, updateId }) {
+    const v = requireVault();
+    if (updateId) {
+      const view = v.view(updateId) as RecordView;
+      if (view.guarded) throw new Error("This login is protected by your second device. Change it in the vault.");
+      return handlers.save({
+        id: updateId,
+        input: { title: view.title, username: view.username, password, url: view.url, notes: view.notes, tags: view.tags },
+      });
+    }
+    const site = siteOf(url);
+    if (!site) throw new Error("That isn't a website address.");
+    return handlers.save({
+      id: undefined,
+      input: { title: titleFor(site), username, password, url: `${site.scheme}//${site.host}`, notes: "", tags: [] },
+    });
+  },
+
   async remove({ id }) {
     requireVault().remove(id);
     await store.deleteRecord(id);
@@ -953,6 +1070,9 @@ const handlers: { [M in Method]: Handler<M> } = {
   /** Decrypt a document for viewing or download. */
   async fileRead({ id }) {
     const v = requireVault();
+    // Opening a document shows its contents, so it passes the same check as
+    // showing a password.
+    if (presence.enabled && Date.now() > presenceUntil) throw new Error(PRESENCE_REQUIRED);
     const header = await store.getFileHeader(id);
     if (!header) throw new Error("document not found");
     const dl = v.openFile(id, header);
@@ -1184,6 +1304,19 @@ const handlers: { [M in Method]: Handler<M> } = {
     return out;
   },
 
+  /**
+   * Weak and reused passwords. Passwords are read and compared here, inside
+   * the worker; only titles, ids and reasons go back to the page. Guarded
+   * items are skipped: opening them needs their guardian.
+   */
+  async passwordHealth() {
+    const v = requireVault();
+    const summaries = v.search("") as Array<{ id: string; title: string; guarded: boolean }>;
+    const open = summaries.filter((s) => !s.guarded);
+    const report = checkHealth(open.map((s) => ({ id: s.id, title: s.title, password: v.reveal(s.id) as string })));
+    return { ...report, guardedSkipped: summaries.length - open.length };
+  },
+
   async guardianSummary() {
     const v = requireVault();
     const roster = await devices.roster(v);
@@ -1269,6 +1402,64 @@ const handlers: { [M in Method]: Handler<M> } = {
     // Clamped here, not trusted from the page: the gate can be switched off, but
     // its grace window cannot be stretched past five minutes.
     presence = { enabled: Boolean(p.enabled), graceMs: Math.min(Math.max(p.graceMs, 10_000), 5 * 60_000) };
+  },
+
+  // Face / fingerprint and authenticator-app codes open the same gate as the
+  // passphrase. Setting one up or removing it changes how this device protects
+  // what it shows, so it needs the passphrase — never one of the others.
+
+  async presenceMethods() {
+    const v = requireVault();
+    return { ...(await methods.status(v)), gateEnabled: presence.enabled };
+  },
+
+  async biometricRegisterBegin() {
+    const v = requireVault();
+    requireRecentPassphrase();
+    return methods.biometricRegisterBegin(v.vaultId());
+  },
+
+  async biometricRegisterFinish(input) {
+    const v = requireVault();
+    requireRecentPassphrase();
+    await methods.biometricRegisterFinish(v, input);
+  },
+
+  async biometricConfirmBegin() {
+    return methods.biometricConfirmBegin(requireVault());
+  },
+
+  async biometricConfirmFinish(input) {
+    const v = requireVault();
+    await methods.biometricConfirmFinish(v, input);
+    presenceUntil = Date.now() + presence.graceMs;
+    return { ok: true as const };
+  },
+
+  async authenticatorSetupBegin() {
+    requireVault();
+    requireRecentPassphrase();
+    return methods.authenticatorSetupBegin(devices.defaultDeviceName());
+  },
+
+  async authenticatorSetupFinish({ code }) {
+    const v = requireVault();
+    requireRecentPassphrase();
+    await methods.authenticatorSetupFinish(v, code);
+  },
+
+  async authenticatorConfirm({ code }) {
+    const v = requireVault();
+    await methods.authenticatorConfirm(v, code);
+    presenceUntil = Date.now() + presence.graceMs;
+    return { ok: true as const };
+  },
+
+  async presenceMethodRemove({ kind }) {
+    const v = requireVault();
+    requireRecentPassphrase();
+    if (kind === "biometric") await methods.biometricRemove(v);
+    else await methods.authenticatorRemove(v);
   },
 
   async presenceConfirm({ passphrase }) {
@@ -1455,12 +1646,55 @@ const handlers: { [M in Method]: Handler<M> } = {
     };
   },
 
+  async signInSecondStep({ code }) {
+    const p = pendingSecondStep;
+    if (!p || Date.now() - p.at > SECOND_STEP_TTL_MS) {
+      dropSecondStep();
+      throw new Error("sign-in expired — start again");
+    }
+    const out = await endpoints.twoFactorVerify(p.ticket, code);
+    pendingSecondStep = null;
+    if (p.forVault) {
+      // "Sign in and open": the account is signed in; now open the vault.
+      const opened = await handlers.unlock({ passphrase: p.forVault });
+      return { usedRecoveryCode: out.usedRecoveryCode, opened };
+    }
+    await startSyncingAfterSignIn();
+    return { usedRecoveryCode: out.usedRecoveryCode, opened: null };
+  },
+
+  async accountTwoFactorStatus() {
+    return endpoints.twoFactorStatus();
+  },
+
+  async accountTwoFactorSetup() {
+    requireVault();
+    requireRecentPassphrase();
+    return endpoints.twoFactorSetup();
+  },
+
+  async accountTwoFactorEnable({ code }) {
+    requireVault();
+    requireRecentPassphrase();
+    return endpoints.twoFactorEnable(code);
+  },
+
+  async accountTwoFactorDisable({ code }) {
+    requireVault();
+    requireRecentPassphrase();
+    await endpoints.twoFactorDisable(code);
+  },
+
   async accountRegister({ label, passphrase }) {
-    return accountCeremony("key_register", label, passphrase);
+    const out = await accountCeremony("key_register", label, passphrase);
+    await startSyncingAfterSignIn();
+    return out;
   },
 
   async accountSignIn({ label, passphrase }) {
-    return accountCeremony("key_login", label, passphrase);
+    const out = await accountCeremony("key_login", label, passphrase);
+    await startSyncingAfterSignIn();
+    return out;
   },
 
   /**
@@ -1480,7 +1714,12 @@ const handlers: { [M in Method]: Handler<M> } = {
     try {
       await accountCeremony("key_login", label, passphrase);
     } catch (e) {
-      forVault.fill(0);
+      if (e instanceof Error && e.message === TWO_FACTOR_REQUIRED && pendingSecondStep) {
+        // Opening waits for the code; the vault copy waits with it.
+        pendingSecondStep.forVault = forVault;
+      } else {
+        forVault.fill(0);
+      }
       throw e;
     }
     return handlers.unlock({ passphrase: forVault });

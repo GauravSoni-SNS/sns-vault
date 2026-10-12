@@ -620,6 +620,46 @@ learned it had been approved only when someone pressed *Sync now*.
 4. A guardian shows the item title the requester claims. It cannot read the vault, so it cannot
    check the title; it can check that the request is signed by an approved device.
 
+#### Done — face, fingerprint and authenticator codes for "confirm it's you" (2026-10-09)
+
+The Tier A presence gate (Part IX §2) now offers three ways to confirm it is you before a password is
+shown or a document is opened: the master passphrase (always), face or fingerprint (WebAuthn platform
+authenticator with user verification required — Windows Hello, Touch ID, Android/iOS face unlock), and a
+six-digit code from an authenticator app (RFC 6238 TOTP — Google/Microsoft Authenticator, Authy).
+
+| Piece | Where |
+|---|---|
+| Per-device settings sealed under a guard-key subkey, bound to their label (new AAD tag `0x0E`) | `core/src/session.rs`, `core/src/aad.rs` |
+| WebAuthn verification in the worker: one-time challenge, origin, rpIdHash, UP **and** UV flags, ES256/RS256 signature, signature counter | `app/src/vault/webauthn-verify.ts` |
+| TOTP: ±1 step window, no reuse of a step, escalating wait after 5 wrong codes | `app/src/vault/totp.ts`, `presence-methods.ts` |
+| Gate now also covers opening and downloading documents | `vault.worker.ts` (`fileRead`) |
+| Setting up or removing a method needs the master passphrase; lasting changes (devices, guardians, keys) accept only the passphrase | `vault.worker.ts`, `PresencePrompt.tsx` |
+| First web unit-test harness (vitest): RFC 6238 vectors, a software WebAuthn authenticator against the verifier, the F-0011/F-0031 sync rule, error wording — 21 tests, run in CI | `app/test/` |
+
+**Exercised in a browser:** authenticator connected by QR/setup key; after lock and unlock, *Show* asked
+for the code; a wrong code was refused; the right code revealed the password; the same code used again
+was refused. **Not exercised:** face/fingerprint on real hardware — the test browser has no platform
+authenticator. The verifier is covered by the unit tests; AT-62 stays open until it is run on a Windows
+Hello / Touch ID machine.
+
+**Deliberate limits.** These confirm presence only: they never unlock the vault and never replace the
+passphrase for lasting changes. Settings are per device (scan the authenticator QR once per device).
+TOTP is a deviation from Part IX §2, which lists biometrics only; it is added because it works on every
+device, including ones with no biometric reader.
+
+**Account hardening and install (2026-10-10 / 2026-10-12)** — closing the two gaps found against a public
+"security checklist" review (account 2FA, database row-level security), plus installability on every OS.
+
+| Piece | Where |
+|---|---|
+| Postgres row-level security on every vault table: a row is visible only when its vault belongs to `app.user_id`. Each authenticated request runs as **one transaction** with a transaction-local `set_config` — required because Neon's pooler is PgBouncer in transaction mode, where a session-level setting could leak to another user's query. Committed before the reply is sent; route-level `tx()` becomes a savepoint | `server/db/007_row_level_security.sql`, `server/src/db.js`, `server/src/app.js`; `test/rls.test.js` (4 tests) |
+| Two-step sign-in for account-name sign-in: passphrase proof, then a 6-digit authenticator code. Ticket lives 5 minutes, 5 attempts; code steps cannot be reused; 10 single-use recovery codes stored as SHA-256 hashes; turning it off needs a current code. The TOTP secret is stored AES-256-GCM-encrypted under `SNS_TOTP_KEY` (production refuses to start without it). Passkey sign-in already proves possession and is not asked again | `server/db/008_two_step_sign_in.sql`, `server/src/twofactor.js`, `/v1/auth/2fa/*`; `test/twofactor.test.js` (7 tests); `SecondStep.tsx`, `TwoStepCard.tsx` |
+| Installable app (PWA) on Windows, macOS, Linux, Android, iOS: manifest, icons (incl. maskable), safe-area insets, a service worker that caches the app shell only — **never** `/api/` — network-first for the page so releases arrive at once | `app/public/`, `app/index.html`, CSP `manifest-src 'self'` in `vite.config.ts` and `deploy/Caddyfile` |
+
+**Status:** server pieces tested (82 + 7 tests, migrations 007/008 applied to the demo database). Client
+build, typecheck and unit tests pass. Two-step sign-in browser run-through and install/offline check:
+recorded below once run.
+
 **Still open at L7**
 
 - AT-62 (biometric presence) and AT-63 (FIDO2 `prf` guardian): need hardware this environment does
@@ -627,8 +667,8 @@ learned it had been approved only when someone pressed *Sync now*.
 - AT-59's alert on every device (F-0030) and AT-60's "matches the actual request" (F-0025) are not
   met as written.
 - The guardian-loss drill on clean machines, as the gate wording requires.
-- No client-side unit-test harness: the sync conflict rule that fixed F-0011 is covered by the drill
-  only (F-0024).
+- Worker-level client tests with a storage stub (F-0024; the vitest harness and the sync-rule tests
+  exist since 2026-10-09).
 - REAL data waits for the independent review — rule 7, unchanged.
 
 ---
@@ -646,6 +686,22 @@ learned it had been approved only when someone pressed *Sync now*.
 
 **Exit gate:** AT-26, AT-27, AT-39, AT-45 pass. A revocation drill completes.
 **Data class:** **REAL**
+
+**Status (2026-10-08): WEB PART STARTED.** The level cannot close before the desktop build exists: signed
+releases, HSM-held keys and a pinned update channel are desktop controls. What applies to the web build now:
+
+| Piece | Where | State |
+|---|---|---|
+| CI on every push and PR: core tests + clippy (native and wasm), web production build + hygiene, server tests on fresh PostgreSQL as the least-privilege role | `.github/workflows/ci.yml` | written; runs on first push |
+| Actions pinned to commit SHAs, read-only token, pinned toolchains | same | written |
+| Dependency audit — RustSec, npm (shipped: any severity; build tools: high+) | same | written; local run clean after one dev-only fix (`source-map-js`) |
+| SBOM — CycloneDX for web app, server, core | same | written |
+| Dependency update proposals (cargo, npm, actions) | `.github/dependabot.yml` | written |
+| Production host config with the headers a `<meta>` CSP cannot send (`frame-ancestors`, HSTS, COOP/CORP, no-store on `index.html`) | `deploy/Caddyfile` | written; not yet deployed |
+| Release checklist, bundle hashes, compromise-response procedure | `src/docs/RELEASE.md` | written; **not rehearsed** |
+| Vulnerability reporting policy | `SECURITY.md` | written |
+
+Still open for L8: the revocation drill (gate), AT-26/27/39/45, everything desktop.
 
 ---
 
@@ -1005,7 +1061,7 @@ not optional, and a finding is not closed until that test exists and runs in CI.
 | ID | Date | Level | Source | Severity | Summary | Spec part | Owner | Regression test |
 |---|---|---|---|---|---|---|---|---|
 | F-0030 | 2026-09-29 | L7 | human:build | Medium | AT-59 asks for an alert on **every device** when a guardian trips its burst lockout. Today the guardian locks out and says so on its own screen; the vault devices are not told. | IX §3 | build | — |
-| F-0024 | 2026-09-29 | L7 | human:build | Low | The web client has no unit-test harness. The conflict rule that fixed F-0011 (`localVersusRemote`, and the settling of pending objects the server already holds) is covered by the browser drill only. It is exactly the kind of logic that regresses quietly. | IV | build | — (needs a harness) |
+| F-0024 | 2026-09-29 | L7 | human:build | Low | *(2026-10-09: harness added — vitest, 21 tests incl. the sync rule; remaining: worker-level tests with a storage stub.)* The web client has no unit-test harness. The conflict rule that fixed F-0011 (`localVersusRemote`, and the settling of pending objects the server already holds) is covered by the browser drill only. It is exactly the kind of logic that regresses quietly. | IV | build | — (needs a harness) |
 | F-0025 | 2026-09-29 | L7 | human:build | Info | A guardian shows the item title the requesting device claims. The guardian holds no vault and cannot check it; it does check that the request is signed by an approved device, sealed to it, fresh and single-use. A compromised approved device could ask for "Gym locker" and open "Brokerage". Number matching does not help — the digits are shown by the same device. | IX §3 | build | — |
 | F-0026 | 2026-09-29 | L7 | human:build | Info | Guarded items protect what is **not opened** on a compromised device. An item opened there is seen there; and the ratchet re-wraps it to the current guardian set, which includes any guardian added since. With F-0014 closed, adding a guardian needs the passphrase — which malware resident on the device can capture. Recorded so nobody reads more into the feature than it gives. | IX §3 | build | — |
 | F-0027 | 2026-09-29 | L7 | human:build | Low | Edit conflicts resolve as *server's copy wins*: when two devices change the same item from the same revision, the second device's change is discarded and reported ("changed on another device at the same time"). Nothing is merged. Honest, not good; a merge or a kept-both copy is a later job. | IV | build | — |
@@ -1024,6 +1080,9 @@ than a nice-to-have.
 
 | ID | Date found | Date closed | Level | Severity | Summary | Fix | Regression test |
 |---|---|---|---|---|---|---|---|
+| F-0033 | 2026-10-08 | 2026-10-08 | L7 | High | **A new account never synced on its own.** Creating an account (or signing in) inside an unlocked vault did not put the vault on the server; background sync skipped that step, so nothing synced until someone happened to press *Sync now*. Found in a first-time-user run-through. | Signing in or creating an account registers the vault on the server and syncs at once; background sync registers it if needed. | The run-through: account created, home checklist showed it synced without a button press |
+| F-0034 | 2026-10-08 | 2026-10-08 | L7 | Medium | *Edit* on a password showed the raw code `PRESENCE_REQUIRED` when the screen-lock check was due, instead of asking for the passphrase. | Edit now asks for the passphrase, then opens the editor. | The run-through |
+| F-0035 | 2026-10-08 | 2026-10-08 | L7 | Low | Errors reached people in the core's own words — "vault integrity check V5 failed", "invalid input: …", lowercase fragments. | One translator (`src/app/src/vault/friendly.ts`) turns every worker error into a sentence that says what happened and what to do; codes are kept for the screens that act on them. | The run-through: a wrong passphrase reads "That passphrase doesn't open this vault. Check Caps Lock and try again." |
 | F-0031 | 2026-09-29 | 2026-09-29 | L7 | Critical | **A vault-key rotation never reached any other device.** Rotation re-encrypts every object at the same revision (a rotation is not an edit; a document's revision is bound into every chunk). The server orders objects by revision alone, so it refused the new copies as stale — and after F-0011 the client treated them as already uploaded. The server was left with the new header and objects sealed under the destroyed key; other devices never adopted the new header at all. Any device opening the vault after a rotation reported *"1 stored item(s) failed their integrity check"*. Reported by the owner. | Objects are ordered by (revision, key generation) on the server (migration `006`) and in the client; a pending object counts as uploaded only if the server holds the same bytes; at unlock a device adopts a newer server header of the same vault that its passphrase opens, and re-pulls; a device still on a retired key refuses to sync rather than push unreadable copies. | `server/test/api.test.js` — "accepts a rotation's rewrite at the same revision, and never the reverse"; drill: device C at generation 2 opened cleanly after A rotated to 3 |
 | F-0032 | 2026-09-29 | 2026-09-29 | L6 | High | Integrity check V5 compared the server's manifest generation with the device's *own* key generation. Straight after a rotation the device is one ahead of every manifest on the server, so the device that rotated refused the latest manifest as a rollback and could never publish the first manifest of the new generation. | V5's floor is the generation of the last manifest this device verified, read from its own stored copy. | `core/src/manifest.rs` — "key_generation_is_checked_against_the_last_manifest_seen" |
 | F-0028 | 2026-09-29 | 2026-09-29 | L7 | Medium | Roster names were sealed under a VEK subkey, so the first rotation turned every device and guardian into a nameless entry — permanently, for any that were revoked or offline — and the seal reused the `0x0C` AAD tag. | Names are keyed from the guard key, which survives rotation, under their own tag `0x0D`. | `tests/guarded_items.rs` — "device_names_survive_a_vault_key_rotation" |
@@ -1205,6 +1264,26 @@ before adoption and on every major-version bump.
                       and its bytes are zeroed in the worker straight after — though the decoded
                       response text it arrived in is a JS string and cannot be. The review should
                       look at it.
+
+
+### qrcode-generator 2.0.4 (npm)
+
+- Reviewed by:        build team, 2026-10-09
+- Role:               draws the QR code an authenticator app scans when "Authenticator app" is set up.
+                      It sees the otpauth:// link — which contains the TOTP secret — only to draw it.
+- Maintenance:        kazuhikoarase/qrcode-generator, maintained since 2009, MIT.
+- Dependencies:       none. No install scripts. Pure functions; no network, no DOM writes —
+                      the app renders the modules itself as React SVG (`QrCode.tsx`), never via innerHTML.
+- Alternatives:       drawing QR codes in the Rust core (adds a crate to the most-reviewed component for
+                      a display feature); a remote QR service (would send the secret off the device — rejected).
+- Decision:           adopt, pinned exactly.
+
+### vitest 5.0.3 (npm, development only)
+
+- Reviewed by:        build team, 2026-10-09
+- Role:               runs the web client's unit tests (closes most of F-0024). Never shipped: it is a
+                      devDependency and appears in no production bundle (the hygiene gate and SBOM check this).
+- Decision:           adopt, pinned exactly; covered by the CI "build tools" audit at high and above.
 
 
 ---

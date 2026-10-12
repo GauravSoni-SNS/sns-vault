@@ -10,6 +10,7 @@ import { after, before, describe, it } from "node:test";
 import { buildApp } from "../src/app.js";
 import { assertCookieName, config } from "../src/config.js";
 import { close, query } from "../src/db.js";
+import { asOwner } from "./owner.js";
 import { SoftAuthenticator } from "./authenticator.js";
 
 let app;
@@ -340,8 +341,9 @@ describe("sync integrity (AT-47)", () => {
       headers: { cookie },
       payload: { operationId: randomUUID(), records: [recordPayload(randomUUID(), 1)] },
     });
+    // As the owner: the trigger must hold even for a role row-level security does not restrict.
     await assert.rejects(
-      () => query(`UPDATE vault_cursor SET counter = 0 WHERE vault_id = $1`, [vaultId]),
+      () => asOwner((c) => c.query(`UPDATE vault_cursor SET counter = 0 WHERE vault_id = $1`, [vaultId])),
       /strictly increase/,
       "the database allowed the cursor to be wound back",
     );

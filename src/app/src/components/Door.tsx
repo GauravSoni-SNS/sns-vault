@@ -32,15 +32,15 @@ export function Door({
           <ul className="promises">
             <li>
               <Icon name="lock" />
-              <span>Your passphrase never leaves this device. Nobody else can open this vault — including us.</span>
+              <span>Only you can open it — not us, not anyone else. Your main password never leaves this device.</span>
             </li>
             <li>
               <Icon name="shield" />
-              <span>Everything is encrypted here before it is stored or sent anywhere.</span>
+              <span>Everything is locked (encrypted) right here, before it is saved or sent anywhere.</span>
             </li>
             <li>
               <Icon name="lifebuoy" />
-              <span>A 24-word recovery key and encrypted backups keep you from losing it.</span>
+              <span>Forgot your password? 24 backup words on paper get you back in.</span>
             </li>
           </ul>
         )}

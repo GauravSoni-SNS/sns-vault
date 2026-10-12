@@ -7,6 +7,10 @@ src/app/dist/
 # Generated from src/core by `npm run build:core`; never hand-edited.
 src/app/src/core-pkg/
 
+# Extension: built by `npm run build:extension`; Vite's cache for the practice page.
+src/extension/dist/
+.vite/
+
 # Local
 .DS_Store
 Thumbs.db

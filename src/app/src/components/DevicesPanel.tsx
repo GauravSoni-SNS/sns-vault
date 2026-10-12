@@ -37,8 +37,8 @@ const STANDING_LABEL: Record<Standing, string> = {
   pending: "Waiting for approval",
   revoked: "Revoked",
   untrusted: "Not trusted",
-  absent: "Not in the roster yet",
-  unknown: "Sync to check",
+  absent: "Not added yet",
+  unknown: "Turn on the online copy to check",
 };
 
 export function DevicesPanel() {
@@ -130,7 +130,8 @@ export function DevicesPanel() {
       {error && <p className="error">{error}</p>}
       {retry && (
         <PresencePrompt
-          reason="Approving a device lets it into your vault for good. Enter your master passphrase first, so an unlocked screen left unattended is not enough."
+          passphraseOnly
+          reason="Approving a device lets it into your vault for good. Enter your main password first, so an unlocked screen left unattended is not enough."
           onConfirmed={() => {
             const fn = retry;
             setRetry(null);
@@ -186,7 +187,7 @@ export function DevicesPanel() {
               answer it until another of your devices approves it.
             </p>
             {!state.signedIn ? (
-              <p className="small muted">Sign in under Sync first — approval travels through your account.</p>
+              <p className="small muted">Turn on the online copy first (Safety → Online copy) — approval goes through it.</p>
             ) : !joining ? (
               <button type="button" className="primary" disabled={busy} onClick={() => run(async () => { await call("enrolStart", undefined); setJoining(true); })}>
                 Ask another device to approve this one
@@ -205,7 +206,7 @@ export function DevicesPanel() {
           </div>
         )}
         {state.standing === "unknown" && (
-          <p className="hint">Sync once to see where this device stands in your vault's signed roster.</p>
+          <p className="hint">Turn on the online copy to see which devices can open this vault.</p>
         )}
       </section>
 
@@ -280,7 +281,7 @@ export function DevicesPanel() {
       )}
 
       <section className="card">
-        <span className="eyebrow">Signed roster</span>
+        <span className="eyebrow">Devices that can open this vault</span>
         <h2>Other devices</h2>
         {others.length === 0 ? (
           <p className="muted">
@@ -335,8 +336,8 @@ export function DevicesPanel() {
           </ul>
         )}
         <p className="hint">
-          Revoking removes a device's approval in the signed roster. It does not un-show anything that device has
-          already seen — for that, rotate your vault key under Recovery &amp; keys.
+          Removing a device stops it opening your vault from now on. It can't un-see anything it has
+          already seen — for that, also use Safety → Backup words → Change all the locks.
         </p>
       </section>
     </div>

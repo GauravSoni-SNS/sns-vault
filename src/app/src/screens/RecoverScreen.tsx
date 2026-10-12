@@ -77,14 +77,14 @@ export function RecoverScreen({ onFinished, onCancel }: { onFinished: () => void
             <span className="eyebrow">Done</span>
             <h2>Your vault is back</h2>
             <p>
-              {step.records} item{step.records === 1 ? "" : "s"} re-encrypted under a new vault key (generation{" "}
-              {step.keyGeneration}). Your old passphrase and your old recovery key no longer open this vault.
+              All {step.records} item{step.records === 1 ? "" : "s"} now have new locks. Your old main password and your old
+              backup words no longer open this vault.
             </p>
             <p className="muted small">
-              Other devices will need to sign in again and will see the new key generation the next time they sync.
+              Your other devices will ask for your new main password the next time they open.
             </p>
           </div>
-          <RecoveryKeyCard words={step.words} title="Your new recovery key" onDone={onFinished} />
+          <RecoveryKeyCard words={step.words} title="Your new backup words" onDone={onFinished} />
         </div>
       </Door>
     );
@@ -97,34 +97,33 @@ export function RecoverScreen({ onFinished, onCancel }: { onFinished: () => void
     return (
       <Door
         title="Recovering your vault"
-        tagline="Your recovery key is correct. One more step and you are back in."
+        tagline="Your backup words are correct. One more step and you are back in."
         dial={busy ? "spinning" : "idle"}
-        dialStatus={busy ? "Re-keying the vault" : "Key accepted"}
+        dialStatus={busy ? "Changing the locks" : "Words accepted"}
         showPromises={false}
       >
         <form className="card" onSubmit={complete}>
-          <span className="eyebrow">Step 2 of 2 · New passphrase</span>
-          <h2>Choose a new passphrase</h2>
+          <span className="eyebrow">Step 2 of 2 · New main password</span>
+          <h2>Choose a new main password</h2>
           <p className="muted small">
-            Your recovery key is correct. Recovery always re-keys the vault: a new vault key, every item
-            re-encrypted, and a new recovery key. If the old key was used, it may have been used because it was
-            exposed — so nothing that opened this vault before will open it after.
+            Your backup words are right. Now choose a new main password. To keep you safe, everything gets new locks
+            and you'll get new backup words — in case someone else saw the old ones.
           </p>
           <label>
-            New master passphrase
+            New main password
             <input type="password" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} disabled={busy} autoFocus />
           </label>
-          <p className="hint">{chars} / {MIN_CHARS}+ characters.</p>
+          <p className="hint">{chars} of at least {MIN_CHARS} characters.</p>
           <label>
-            Confirm
+            Type it again
             <input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} disabled={busy} />
           </label>
-          {mismatch && <p className="error">The two passphrases do not match.</p>}
+          {mismatch && <p className="error">The two don't match yet.</p>}
           {error && <p className="error">{error}</p>}
           <button type="submit" className="primary" disabled={tooShort || pass !== confirm || busy}>
-            {busy ? "Re-keying the vault…" : "Recover this vault"}
+            {busy ? "Getting you back in…" : "Get back into my vault"}
           </button>
-          <p className="muted small">This re-encrypts every item, so it takes a moment. Do not close the tab.</p>
+          <p className="muted small">This takes a moment. Please don't close this page.</p>
         </form>
       </Door>
     );
@@ -133,20 +132,20 @@ export function RecoverScreen({ onFinished, onCancel }: { onFinished: () => void
   return (
     <Door
       title="Recover your vault"
-      tagline="Forgot your passphrase? Your 24-word recovery key opens the vault and re-keys it."
+      tagline="Forgot your main password? Your 24 backup words get you back in."
       dial={busy ? "spinning" : "idle"}
-      dialStatus={busy ? "Checking the key" : "Recovery"}
+      dialStatus={busy ? "Checking the words" : "Get back in"}
       showPromises={false}
     >
       <form className="card" onSubmit={checkWords}>
-        <span className="eyebrow">Step 1 of 2 · Recovery key</span>
+        <span className="eyebrow">Step 1 of 2 · Backup words</span>
         <h2>Enter your 24 words</h2>
         <p className="muted small">
-          Type or paste the recovery key you saved when this vault was created. It is checked on this device; a
-          mistyped key never reaches the server.
+          Type the 24 words you wrote down when you made this vault, in order, with a space between each. They are
+          checked here on this device and never sent anywhere.
         </p>
         <label>
-          Recovery key
+          Backup words
           <textarea
             rows={5}
             autoComplete="off"
@@ -158,7 +157,7 @@ export function RecoverScreen({ onFinished, onCancel }: { onFinished: () => void
             placeholder="word one word two word three …"
           />
         </label>
-        <p className="hint">{typedCount} / 24 words</p>
+        <p className="hint">{typedCount} of 24 words</p>
         {error && <p className="error">{error}</p>}
         <div className="row wrap">
           <button type="submit" className="primary" disabled={typedCount !== 24 || busy}>

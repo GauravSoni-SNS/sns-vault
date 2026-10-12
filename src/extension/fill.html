@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SNS Vault</title>
+    <link rel="stylesheet" href="prompt.css" />
+    <link rel="stylesheet" href="fill.css" />
+  </head>
+  <body>
+    <main aria-live="polite">
+      <header>
+        <img src="icons/favicon-32.png" alt="" width="20" height="20" />
+        <strong>SNS Vault</strong>
+        <button id="close" type="button" class="x" aria-label="Close">×</button>
+      </header>
+      <p id="note" class="note"></p>
+      <ul id="list" class="matches"></ul>
+      <div id="actions" class="actions" hidden>
+        <button id="open" type="button" class="primary">Open my vault</button>
+      </div>
+    </main>
+    <script type="module" src="fill.js"></script>
+  </body>
+</html>

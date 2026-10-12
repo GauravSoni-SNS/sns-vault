@@ -5,6 +5,7 @@ import helmet from "@fastify/helmet";
 import Fastify from "fastify";
 import { ZodError } from "zod";
 import { config } from "./config.js";
+import { commitRequestContext, enterRequestContext, releaseRequestContext } from "./db.js";
 import { registerRoutes } from "./routes.js";
 
 export async function buildApp({ logger = false } = {}) {
@@ -14,6 +15,32 @@ export async function buildApp({ logger = false } = {}) {
     trustProxy: config.isProduction,
     // The client generates its own ids; the server never needs to echo one back.
     disableRequestLogging: true,
+  });
+
+  // A database context per request, entered first so everything after it —
+  // hooks and handler — runs inside it. Row-level security (db/007) depends on
+  // it; see db.js. The pinned connection is released however the request ends.
+  app.decorateRequest("dbContext", null);
+  app.addHook("onRequest", (req, _reply, done) => {
+    req.dbContext = enterRequestContext(done);
+  });
+  // Commit BEFORE the response leaves: a client must never see "saved" for a
+  // write that then fails to commit.
+  app.addHook("onSend", async (req, reply, payload) => {
+    try {
+      await commitRequestContext(req.dbContext);
+      return payload;
+    } catch {
+      reply.code(500);
+      reply.header("content-type", "application/json; charset=utf-8");
+      return JSON.stringify({ code: "internal_error", message: "internal error" });
+    }
+  });
+  app.addHook("onResponse", async (req) => {
+    await releaseRequestContext(req.dbContext);
+  });
+  app.addHook("onRequestAbort", async (req) => {
+    await releaseRequestContext(req.dbContext);
   });
 
   await app.register(helmet, {

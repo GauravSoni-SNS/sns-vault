@@ -1,0 +1,63 @@
+# SNS Vault — production web host (L8, web part).
+#
+# Serves the built web app (src/app/dist) and forwards /api/ to the API on the
+# same origin, so cookies stay first-party and CORS never has to be opened up.
+# Caddy obtains and renews the TLS certificate itself.
+#
+# Replace vault.example.com with the real domain. Before going live, read
+# docs/RELEASE.md: HSTS preload is hard to undo, and the domain must be
+# certificate-transparency monitored.
+#
+#   caddy run --config deploy/Caddyfile
+#
+# The API itself runs separately:  (cd src/server && NODE_ENV=production node src/index.js)
+
+vault.example.com {
+	encode zstd gzip
+
+	# --- Security headers -----------------------------------------------------
+	# The Content-Security-Policy is the same one the build injects as a <meta>
+	# tag (src/app/vite.config.ts), plus what only a real header can say:
+	# frame-ancestors (no one may frame the vault).
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src blob:; font-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# --- API ------------------------------------------------------------------
+	handle_path /api/* {
+		reverse_proxy 127.0.0.1:8787
+	}
+
+	# --- Web app --------------------------------------------------------------
+	handle {
+		root * src/app/dist
+
+		# index.html must never be cached: it names the hashed bundles, and a
+		# stale copy would keep serving an old (possibly vulnerable) app.
+		@html path / /index.html
+		header @html Cache-Control "no-store"
+
+		# The service worker must always be fresh, or a new release could be stuck behind an old one.
+		@sw path /sw.js /manifest.webmanifest
+		header @sw Cache-Control "no-cache"
+
+		# Hashed assets are immutable by construction.
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+
+		# WebAssembly must be served with its real type for streaming compile.
+		@wasm path *.wasm
+		header @wasm Content-Type "application/wasm"
+
+		try_files {path} /index.html
+		file_server
+	}
+}

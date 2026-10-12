@@ -35,10 +35,14 @@ pub enum ContextTag {
     /// A device or guardian name in the roster, sealed under a guard-key subkey
     /// so it survives rotation.
     DeviceName = 0x0D,
+    /// A per-device setting kept beside the vault — how this device confirms
+    /// it is you (a passkey's public key, an authenticator secret). Bound to its
+    /// label so one setting can never be presented as another.
+    LocalSetting = 0x0E,
 }
 
 impl ContextTag {
-    pub const ALL: [ContextTag; 13] = [
+    pub const ALL: [ContextTag; 14] = [
         Self::Record,
         Self::WrappedVek,
         Self::FileChunk,
@@ -52,6 +56,7 @@ impl ContextTag {
         Self::GuardedItemKey,
         Self::VaultSecrets,
         Self::DeviceName,
+        Self::LocalSetting,
     ];
 
     /// Fixed width of `context_extra` for this tag.
@@ -149,6 +154,16 @@ pub fn vault_secrets(vault_id: &[u8; 16], key_generation: u16) -> Vec<u8> {
 /// only the vault: a name is not a secret, only kept from the server.
 pub fn device_name(vault_id: &[u8; 16]) -> Vec<u8> {
     build(ContextTag::DeviceName, vault_id, vault_id, 0, 0, &[])
+}
+
+/// `0x0E` — a local setting. `object_id` is the first 16 bytes of BLAKE3 over
+/// the setting's label, so a sealed value opens only under the label it was
+/// written for.
+pub fn local_setting(vault_id: &[u8; 16], label: &str) -> Vec<u8> {
+    let digest = blake3::hash(label.as_bytes());
+    let mut object_id = [0u8; 16];
+    object_id.copy_from_slice(&digest.as_bytes()[..16]);
+    build(ContextTag::LocalSetting, vault_id, &object_id, 0, 0, &[])
 }
 
 /// `0x07` — the VEK wrapped under a recovery key.

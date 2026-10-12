@@ -11,6 +11,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { buildApp } from "../src/app.js";
 import { close, one, query } from "../src/db.js";
+import { asOwner } from "./owner.js";
 import { SoftAuthenticator } from "./authenticator.js";
 
 let app;
@@ -99,11 +100,11 @@ describe("manifest storage", () => {
     const { cookie, vaultId } = await account();
     await putManifest(cookie, 9, randomBytes(64));
     await assert.rejects(
-      () => query(`UPDATE vault_manifest_head SET counter = 1 WHERE vault_id = $1`, [vaultId]),
+      () => asOwner((c) => c.query(`UPDATE vault_manifest_head SET counter = 1 WHERE vault_id = $1`, [vaultId])),
       /must increase/,
       "the database allowed the manifest head to be wound back",
     );
-    const row = await one(`SELECT counter FROM vault_manifest_head WHERE vault_id = $1`, [vaultId]);
+    const row = (await asOwner((c) => c.query(`SELECT counter FROM vault_manifest_head WHERE vault_id = $1`, [vaultId]))).rows[0];
     assert.equal(Number(row.counter), 9);
   });
 
@@ -219,7 +220,7 @@ describe("the server cannot read what it stores", () => {
     const { cookie } = await account();
     const marker = "PLAINTEXT-SHOULD-NEVER-APPEAR-9c2e";
     await putManifest(cookie, 1, Buffer.from(randomUUID()));
-    const hit = await query(`SELECT 1 FROM vault_manifests WHERE encode(envelope,'escape') LIKE $1`, [`%${marker}%`]);
+    const hit = await asOwner((c) => c.query(`SELECT 1 FROM vault_manifests WHERE encode(envelope,'escape') LIKE $1`, [`%${marker}%`]));
     assert.equal(hit.rowCount, 0);
   });
 });

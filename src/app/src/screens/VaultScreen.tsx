@@ -1,17 +1,26 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { BackupPanel } from "../components/BackupPanel";
+import { ConfirmMethodsPanel } from "../components/ConfirmMethodsPanel";
 import { DevicesPanel } from "../components/DevicesPanel";
 import { DocumentPane, formatBytes, iconFor } from "../components/DocumentPane";
 import { ExportPanel } from "../components/ExportPanel";
 import { GuardiansPanel } from "../components/GuardiansPanel";
+import { HelpPanel } from "../components/HelpPanel";
+import { HealthPanel } from "../components/HealthPanel";
+import { HomePanel } from "../components/HomePanel";
+import { ImportPanel } from "../components/ImportPanel";
 import { Icon, type IconName, Logo } from "../components/Icon";
 import { LockSettings } from "../components/LockSettings";
+import { PresencePrompt } from "../components/PresencePrompt";
 import { RecordDetail } from "../components/RecordDetail";
 import { RecordEditor } from "../components/RecordEditor";
+import { SAFETY_TITLES, SafetyPanel, type SafetyPlace } from "../components/SafetyPanel";
 import { SecuritySettings } from "../components/SecuritySettings";
 import { SyncPanel } from "../components/SyncPanel";
+import { TwoStepCard } from "../components/TwoStepCard";
 import { call } from "../vault/client";
-import type { FileSummary, RecordInput, RecordView, Summary, UnlockInfo } from "../vault/protocol";
+import { finishPendingSaves, onFillConfirmNeeded } from "../vault/extension-bridge";
+import { type FileSummary, PRESENCE_REQUIRED, type RecordInput, type RecordView, type Summary, type UnlockInfo } from "../vault/protocol";
 
 // The unlocked vault.
 //
@@ -21,19 +30,42 @@ import type { FileSummary, RecordInput, RecordView, Summary, UnlockInfo } from "
 // behind them — every entry now says what it is, and the protection section is
 // grouped so it reads as one thing.
 
-type Section = "passwords" | "documents" | "devices" | "guardians" | "keys" | "backup" | "sync" | "settings";
+type Section = "home" | "passwords" | "documents" | "safety" | SafetyPlace | "help";
+
+/**
+ * Everything about keeping the vault safe lives under one "Safety" entry: a
+ * plain list (SafetyPanel) where each line says what it is for, opening one
+ * place at a time with a way back. It replaced a row of six tabs whose names
+ * ("Guardians", "Recovery key", "Account") meant nothing to someone new.
+ */
+const SAFETY: ReadonlySet<Section> = new Set<Section>([
+  "safety",
+  "keys",
+  "sync",
+  "backup",
+  "health",
+  "confirm",
+  "settings",
+  "devices",
+  "guardians",
+]);
 
 type Pane =
   | { kind: "empty" }
-  | { kind: "view"; id: string }
+  | { kind: "view"; id: string; copy?: boolean }
   | { kind: "edit"; id: string }
   | { kind: "new" }
+  | { kind: "import" }
   | { kind: "document"; id: string };
 
 const LIST_SECTIONS: ReadonlySet<Section> = new Set(["passwords", "documents"]);
 
 export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => void }) {
-  const [section, setSection] = useState<Section>("passwords");
+  // Home first: it is where someone new learns what to do next, and where
+  // everyone else sees at a glance that nothing needs them.
+  const [section, setSection] = useState<Section>("home");
+  // Two-step sign-in is an account setting: shown only once this vault is signed in.
+  const [signedIn, setSignedIn] = useState(false);
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<Summary[]>([]);
   const [files, setFiles] = useState<FileSummary[]>([]);
@@ -42,6 +74,10 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
   const [importing, setImporting] = useState<string | null>(null);
   const [counts, setCounts] = useState({ passwords: info.count, documents: info.fileCount });
   const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [savedNote, setSavedNote] = useState<string | null>(null);
+  // In the extension: a website asked to fill a login while "confirm it's you" was due.
+  const [fillConfirm, setFillConfirm] = useState<string | null>(null);
+  useEffect(() => onFillConfirmNeeded((site) => setFillConfirm(site)), []);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const reload = useCallback(async (q: string) => {
@@ -59,6 +95,16 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
   useEffect(() => {
     void reload(query);
   }, [query, reload]);
+
+  // In the browser extension: logins the person pressed Save on while the
+  // vault was locked are saved now that it is open.
+  useEffect(() => {
+    void finishPendingSaves().then(async (sites) => {
+      if (sites.length === 0) return;
+      setSavedNote(`Saved your login for ${sites.join(", ")}.`);
+      await reload("");
+    });
+  }, [reload]);
 
   // Pending guardian requests and device enrolments are the two things that can
   // need attention from *this* device while someone is looking at another
@@ -127,7 +173,7 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
     <button
       type="button"
       className="rail-item"
-      aria-current={section === s ? "page" : undefined}
+      aria-current={section === s || (s === "safety" && SAFETY.has(section)) ? "page" : undefined}
       onClick={() => go(s)}
       title={label}
     >
@@ -143,6 +189,8 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
         .filter(Boolean)
         .join(" ")}
     >
+      {/* Always mounted, so "Add a document" works from Home as well as the list. */}
+      <input ref={fileInput} type="file" multiple hidden onChange={(e) => void importFiles(e.target.files)} />
       <nav className="rail" aria-label="Vault">
         <div className="brand">
           <Logo />
@@ -152,22 +200,13 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
           </span>
         </div>
 
-        <div className="rail-section">Your vault</div>
+        {nav("home", "home", "Home")}
         {nav("passwords", "key", "Passwords", <span className="count">{counts.passwords}</span>)}
         {nav("documents", "file", "Documents", <span className="count">{counts.documents}</span>)}
-
-        <div className="rail-section">Protection</div>
-        {nav("keys", "lifebuoy", "Recovery & keys")}
-        {nav("backup", "archive", "Backups")}
-        {nav("guardians", "guardian", "Guardians", pendingApprovals > 0 ? <span className="dot" /> : null)}
-        {nav("devices", "devices", "Devices")}
-
-        <div className="rail-section">Account</div>
-        {nav("sync", "sync", "Sync")}
-        {nav("settings", "gear", "Settings")}
+        {nav("safety", "shield", "Safety", pendingApprovals > 0 ? <span className="dot" /> : null)}
+        {nav("help", "help", "Help")}
 
         <div className="rail-foot">
-          <div className="meta">Argon2id · {info.kdfMemoryMib} MiB</div>
           <button type="button" className="lock-button" onClick={onLock} title="Lock the vault now">
             <Icon name="lock" />
             <span className="label">Lock vault</span>
@@ -181,9 +220,14 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
             <div className="title-row">
               <h2>{section === "passwords" ? "Passwords" : "Documents"}</h2>
               {section === "passwords" ? (
-                <button type="button" className="primary" onClick={() => setPane({ kind: "new" })}>
-                  <Icon name="plus" /> New
-                </button>
+                <div className="row">
+                  <button type="button" onClick={() => setPane({ kind: "import" })} title="Bring passwords from Chrome or another app">
+                    Import
+                  </button>
+                  <button type="button" className="primary" onClick={() => setPane({ kind: "new" })}>
+                    <Icon name="plus" /> New
+                  </button>
+                </div>
               ) : (
                 <button type="button" className="primary" onClick={() => fileInput.current?.click()}>
                   <Icon name="plus" /> Add
@@ -200,7 +244,6 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
                 aria-label="Search vault"
               />
             </div>
-            <input ref={fileInput} type="file" multiple hidden onChange={(e) => void importFiles(e.target.files)} />
           </div>
 
           <ul className="list">
@@ -209,7 +252,7 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
                 <li className="muted empty">{query ? "No passwords match that search." : "No passwords yet."}</li>
               ) : (
                 items.map((it) => (
-                  <li key={it.id}>
+                  <li key={it.id} className="row-with-action">
                     <button
                       type="button"
                       className={it.id === selectedId ? "item active" : "item"}
@@ -228,6 +271,17 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
                         </span>
                       )}
                     </button>
+                    {!it.guarded && (
+                      <button
+                        type="button"
+                        className="quick-copy"
+                        title={`Copy password for ${it.title || "this item"}`}
+                        aria-label={`Copy password for ${it.title || "this item"}`}
+                        onClick={() => setPane({ kind: "view", id: it.id, copy: true })}
+                      >
+                        <Icon name="copy" />
+                      </button>
+                    )}
                   </li>
                 ))
               ))}
@@ -263,10 +317,9 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
           <div className="integrity-warning" role="alert">
             <span>
               <strong>
-                {info.failed.length + info.filesFailed.length} stored item(s) failed their integrity check and were
-                not loaded.
+                {info.failed.length + info.filesFailed.length} item(s) couldn't be opened safely, so they are hidden for now.
               </strong>{" "}
-              They may be corrupted or have been tampered with. They have been left untouched on disk.
+              They may be damaged, or someone may have changed them. Nothing was deleted. If this keeps happening, bring your vault back from a backup file.
             </span>
           </div>
         )}
@@ -275,7 +328,27 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
             <span>{error}</span>
           </div>
         )}
-        {importing && <div className="storage-notice">Encrypting {importing}…</div>}
+        {importing && <div className="storage-notice">Locking and saving {importing}…</div>}
+        {fillConfirm && (
+          <div className="card narrow" style={{ margin: "16px auto" }}>
+            <PresencePrompt
+              reason={`${fillConfirm} wants to fill in your login. Confirm it's you first.`}
+              onConfirmed={() => {
+                setFillConfirm(null);
+                setSavedNote(`Done — go back to ${fillConfirm} and tap Fill again.`);
+              }}
+              onCancel={() => setFillConfirm(null)}
+            />
+          </div>
+        )}
+        {savedNote && (
+          <div className="storage-notice" role="status">
+            <span>{savedNote}</span>
+            <button type="button" className="ghost" onClick={() => setSavedNote(null)}>
+              OK
+            </button>
+          </div>
+        )}
 
         {hasList && pane.kind !== "empty" && (
           <button type="button" className="ghost back-to-list" onClick={() => setPane({ kind: "empty" })}>
@@ -290,13 +363,20 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
               title={counts.passwords === 0 ? "Your first password" : "Pick a password"}
               text={
                 counts.passwords === 0
-                  ? "Store a login here and it is encrypted on this device before it is saved anywhere."
-                  : "Choose one from the list, or add a new one."
+                  ? "Save a website or app login here. It's locked on this device before it goes anywhere."
+                  : "Pick one from the list on the left, or add a new one."
               }
               action={
-                <button type="button" className="primary big" onClick={() => setPane({ kind: "new" })}>
-                  <Icon name="plus" /> Add a password
-                </button>
+                <div className="stack" style={{ alignItems: "center" }}>
+                  <button type="button" className="primary big" onClick={() => setPane({ kind: "new" })}>
+                    <Icon name="plus" /> Add a password
+                  </button>
+                  {counts.passwords === 0 && (
+                    <button type="button" className="link" onClick={() => setPane({ kind: "import" })}>
+                      Have passwords saved in Chrome or another app? Bring them all in →
+                    </button>
+                  )}
+                </div>
               }
             />
           </div>
@@ -306,7 +386,7 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
             <Empty
               icon="file"
               title={counts.documents === 0 ? "Keep a document safe" : "Pick a document"}
-              text="Passports, contracts, statements — each one gets its own key, and its name is encrypted too."
+              text="ID cards, passports, certificates, contracts — photos or files. Each one is locked, even its name."
               action={
                 <button type="button" className="primary big" onClick={() => fileInput.current?.click()}>
                   <Icon name="plus" /> Add a document
@@ -316,16 +396,53 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
           </div>
         )}
 
+        {section === "home" && (
+          <Page>
+            <HomePanel
+              counts={counts}
+              onGo={(where) => go(where)}
+              onNewPassword={() => {
+                go("passwords");
+                setPane({ kind: "new" });
+              }}
+              onNewDocument={() => fileInput.current?.click()}
+            />
+          </Page>
+        )}
+        {section === "help" && (
+          <Page>
+            <HelpPanel onGo={(where) => go(where)} />
+          </Page>
+        )}
+        {section === "safety" && (
+          <Page>
+            <SafetyPanel onOpen={(place) => go(place)} attention={pendingApprovals} />
+          </Page>
+        )}
+        {SAFETY.has(section) && section !== "safety" && (
+          <div className="safety-crumb">
+            <button type="button" className="ghost" onClick={() => go("safety")}>
+              <Icon name="arrow-left" /> Safety
+            </button>
+            <span aria-hidden>/</span>
+            <strong>{SAFETY_TITLES[section as SafetyPlace]}</strong>
+          </div>
+        )}
+        {section === "confirm" && (
+          <Page>
+            <ConfirmMethodsPanel />
+          </Page>
+        )}
         {section === "keys" && (
           <Page>
-            <SecuritySettings onClose={() => go("passwords")} />
+            <SecuritySettings onClose={() => go("home")} />
           </Page>
         )}
         {section === "backup" && (
           <Page>
             <div className="stack">
               <BackupPanel
-                onClose={() => go("passwords")}
+                onClose={() => go("home")}
                 // A restore wipes and replaces local storage, so everything this
                 // page is holding is now about something that no longer exists.
                 // Reloading is the honest way to start again from what is there.
@@ -333,6 +450,16 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
               />
               <ExportPanel />
             </div>
+          </Page>
+        )}
+        {section === "health" && (
+          <Page>
+            <HealthPanel
+              onOpen={(id) => {
+                go("passwords");
+                setPane({ kind: "view", id });
+              }}
+            />
           </Page>
         )}
         {section === "guardians" && (
@@ -347,12 +474,15 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
         )}
         {section === "sync" && (
           <Page>
-            <SyncPanel onClose={() => go("passwords")} />
+            <div className="stack" style={{ width: "100%", alignItems: "center" }}>
+              <SyncPanel onClose={() => go("home")} onSignedInChange={setSignedIn} />
+              {signedIn && <TwoStepCard />}
+            </div>
           </Page>
         )}
         {section === "settings" && (
           <Page>
-            <LockSettings onClose={() => go("passwords")} />
+            <LockSettings onClose={() => go("home")} />
           </Page>
         )}
 
@@ -371,8 +501,9 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
           ))}
         {pane.kind === "view" && section === "passwords" && (
           <RecordDetail
-            key={pane.id}
+            key={pane.id + (pane.copy ? ":copy" : "")}
             id={pane.id}
+            copyOnOpen={pane.copy === true}
             onEdit={() => setPane({ kind: "edit", id: pane.id })}
             onDelete={() => remove(pane.id)}
             onChanged={() => reload(query)}
@@ -380,6 +511,16 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
         )}
         {pane.kind === "edit" && section === "passwords" && (
           <EditLoader id={pane.id} onCancel={() => setPane({ kind: "view", id: pane.id })} onSave={save} />
+        )}
+        {pane.kind === "import" && section === "passwords" && (
+          <Page>
+            <ImportPanel
+              onDone={async () => {
+                await reload(query);
+                setPane({ kind: "empty" });
+              }}
+            />
+          </Page>
         )}
         {pane.kind === "new" && section === "passwords" && (
           <RecordEditor onCancel={() => setPane({ kind: "empty" })} onSave={(i) => save(undefined, i)} />
@@ -416,6 +557,8 @@ function EditLoader({
 }) {
   const [initial, setInitial] = useState<{ view: RecordView; password: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [needPresence, setNeedPresence] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     Promise.all([call("view", { id }), call("reveal", { id })])
@@ -423,14 +566,34 @@ function EditLoader({
         if (live) setInitial({ view, password });
       })
       .catch((e: unknown) => {
+        const msg = e instanceof Error ? e.message : String(e);
+        if (!live) return;
+        // Editing shows the password, so the screen-lock check applies: ask for
+        // the passphrase, then try again — never a raw error code.
+        if (msg === PRESENCE_REQUIRED) setNeedPresence(true);
         // A guarded item's password needs a guardian to open, so editing one
         // cannot quietly fetch it. Say so rather than showing an endless spinner.
-        if (live) setError(e instanceof Error ? e.message : String(e));
+        else setError(msg);
       });
     return () => {
       live = false;
     };
-  }, [id]);
+  }, [id, attempt]);
+  if (needPresence)
+    return (
+      <div className="center">
+        <div className="card narrow">
+          <PresencePrompt
+            reason="Editing shows this password. Enter your main password to continue — this stops someone using your computer while you are away from it."
+            onConfirmed={() => {
+              setNeedPresence(false);
+              setAttempt((n) => n + 1);
+            }}
+            onCancel={onCancel}
+          />
+        </div>
+      </div>
+    );
   if (error) return <div className="center error">{error}</div>;
   if (!initial) return <div className="center muted">Loading…</div>;
   return (

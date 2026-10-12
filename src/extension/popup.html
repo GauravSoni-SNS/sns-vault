@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>SNS Vault</title>
+    <link rel="stylesheet" href="prompt.css" />
+    <style>
+      main { min-height: 0; width: 300px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="icons/favicon-32.png" alt="" width="20" height="20" />
+        <strong>SNS Vault</strong>
+      </header>
+      <h1>Your private vault</h1>
+      <p class="note" id="status">When you sign in on a website, SNS Vault asks whether to save the login.</p>
+      <div class="actions">
+        <button id="open" type="button" class="primary">Open my vault</button>
+      </div>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

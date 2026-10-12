@@ -58,20 +58,20 @@ export function SetupScreen({
   return (
     <Door
       title="Your private vault"
-      tagline="Passwords and documents, encrypted on this device with a key only you hold."
+      tagline="A safe place for your passwords and important documents. Only you can open it."
       dial={busy ? "spinning" : "idle"}
-      dialStatus={busy ? "Forging your vault key" : "New vault"}
+      dialStatus={busy ? "Locking your vault" : "New vault"}
     >
       <form className="card" onSubmit={submit}>
-        <span className="eyebrow">Step 1 of 2 · Choose a passphrase</span>
+        <span className="eyebrow">Step 1 of 2 · Choose your main password</span>
         <h2>Create your vault</h2>
         <p className="muted">
-          Your master passphrase never leaves this browser. It is stretched with Argon2id and used to unlock a random
-          vault key that encrypts everything you store.
+          This is the one password you will remember. It opens your vault, and all your other passwords live inside.
+          It never leaves this device.
         </p>
 
         <label>
-          Master passphrase
+          Main password
           <input
             type="password"
             autoComplete="new-password"
@@ -93,12 +93,12 @@ export function SetupScreen({
           </span>
         </div>
         <p className="hint">
-          Tip: five or six unrelated words — <em>copper lantern oak river pilot</em> — are stronger and easier to
-          remember than a short complex password.
+          Tip: five or six random words — <em>copper lantern oak river pilot</em> — are stronger and easier to remember
+          than a short complicated password.
         </p>
 
         <label>
-          Confirm passphrase
+          Type it again
           <input
             type="password"
             autoComplete="new-password"
@@ -107,21 +107,21 @@ export function SetupScreen({
             disabled={busy}
           />
         </label>
-        {mismatch && <div className="hint warn">The two passphrases do not match yet.</div>}
+        {mismatch && <div className="hint warn">The two don't match yet.</div>}
 
         <details className="advanced">
-          <summary>Key-derivation strength</summary>
+          <summary>Using an old or slow device?</summary>
           <fieldset disabled={busy}>
             <label className="radio">
-              <input type="radio" checked={profile === "desktop"} onChange={() => setProfile("desktop")} />
+              <input type="radio" name="kdf-profile" checked={profile === "desktop"} onChange={() => setProfile("desktop")} />
               <span>
-                <strong>Desktop</strong> — Argon2id, 256 MiB, 3 passes. Recommended.
+                <strong>Normal</strong> — strongest protection. Best for most computers and phones.
               </span>
             </label>
             <label className="radio">
-              <input type="radio" checked={profile === "mobile"} onChange={() => setProfile("mobile")} />
+              <input type="radio" name="kdf-profile" checked={profile === "mobile"} onChange={() => setProfile("mobile")} />
               <span>
-                <strong>Low-memory device</strong> — Argon2id, 64 MiB, 4 passes.
+                <strong>Light</strong> — for older devices with little memory. Opens faster, slightly less protection.
               </span>
             </label>
           </fieldset>
@@ -130,9 +130,8 @@ export function SetupScreen({
         <label className="check">
           <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} disabled={busy} />
           <span>
-            I understand that if I lose <strong>both</strong> this passphrase and the recovery key I am about to be
-            shown, this vault cannot be opened by anyone — not by SNS Vault, not by anyone else. There is no
-            operator path and no support path.
+            I understand: if I forget this password <strong>and</strong> lose the backup words I'm shown next,
+            nobody can open my vault — not even SNS Vault. There is no "reset password" button.
           </span>
         </label>
 
@@ -140,22 +139,22 @@ export function SetupScreen({
 
         <div className="row">
           <button type="submit" className="primary big block" disabled={!canSubmit}>
-            {busy ? "Creating your vault…" : "Create vault"}
+            {busy ? "Creating your vault…" : "Create my vault"}
           </button>
         </div>
-        <p className="hint">Next, you will be given a 24-word recovery key to write down.</p>
+        <p className="hint">Next: you'll get 24 backup words to write on paper.</p>
 
         <div className="divider" />
         <div className="door-links">
-          <span className="eyebrow">Not your first device?</span>
+          <span className="eyebrow">Already using SNS Vault?</span>
           <button type="button" className="link" onClick={onSignIn} disabled={busy}>
-            I already have a vault — sign in and open it here
+            Open my vault on this device (sign in)
           </button>
           <button type="button" className="link" onClick={onRestore} disabled={busy}>
-            Already have a vault? Restore it from a backup file
+            Bring my vault back from a backup file
           </button>
           <button type="button" className="link" onClick={onGuardian} disabled={busy}>
-            Use this browser as a guardian for a vault on another device
+            Use this device to approve my important passwords (advanced)
           </button>
         </div>
       </form>

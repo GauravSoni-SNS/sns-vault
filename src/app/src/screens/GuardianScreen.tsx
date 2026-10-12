@@ -238,8 +238,8 @@ function GuardianInbox({ status, onChanged, error: outerError }: { status: Statu
               <strong>Too many requests — every one was refused.</strong>
               <p className="small">
                 More than five requests arrived within a minute. That is what software trying to open your vault item by
-                item looks like. If you were not doing this, treat the requesting device as compromised: revoke it and
-                rotate your vault key.
+                item looks like. If this wasn't you, that device may be infected: remove it (Safety → Your devices) and
+                change all the locks (Safety → Backup words).
               </p>
             </div>
             <button type="button" onClick={async () => { await call("guardianClearLockout", undefined); setLockedOut(false); onChanged(); }}>

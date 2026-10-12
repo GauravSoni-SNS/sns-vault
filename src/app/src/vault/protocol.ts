@@ -5,6 +5,8 @@
 // Every verb here is deliberate: there is no "get key", no "dump vault", and no
 // path by which an envelope reaches the page.
 
+import type { SaveDecision } from "./logins";
+
 export type KdfProfile = "desktop" | "mobile";
 
 export interface RecordInput {
@@ -83,6 +85,8 @@ export interface PresencePolicy {
 
 export const PRESENCE_DEFAULT: PresencePolicy = { enabled: true, graceMs: 5 * 60_000 };
 export const PRESENCE_REQUIRED = "PRESENCE_REQUIRED";
+/** Account sign-in passed the passphrase step; a code from the authenticator app is next. */
+export const TWO_FACTOR_REQUIRED = "TWO_FACTOR_REQUIRED";
 
 export interface FileSummary {
   id: string;
@@ -344,6 +348,28 @@ export interface Api {
    */
   guardedReveal: [{ id: string; mode: "open" | "unguard" }, { password: string; notes: string }];
   guardianSummary: [void, { guardians: number; guarded: number; needingRecoveryRewrap: number }];
+  /** After a sign-in on a website: save, update, or say nothing (logins.ts). */
+  loginDecide: [{ url: string; username: string; password: string }, SaveDecision];
+  /** Save a login caught on a website; with updateId, give that item the new password. */
+  loginSave: [{ url: string; username: string; password: string; updateId?: string }, { id: string; revision: number }];
+  /** Saved logins that may be filled on this page, and a lookalike warning. No passwords. */
+  loginMatches: [
+    { url: string },
+    { matches: Array<{ id: string; title: string; username: string; guarded: boolean }>; lookalike: string | null },
+  ];
+  /** One login to fill into a page; the site is re-checked and the presence rule applies. */
+  loginFill: [{ id: string; url: string }, { username: string; password: string }];
+  /** Weak and reused passwords — verdicts only, never a password. */
+  passwordHealth: [
+    void,
+    {
+      checked: number;
+      strong: number;
+      weak: Array<{ id: string; title: string; reason: string }>;
+      reused: Array<{ ids: string[]; titles: string[] }>;
+      guardedSkipped: number;
+    },
+  ];
   downgradeWithRecovery: [
     { words: string; passphrase: Uint8Array },
     { count: number; guardiansRemoved: number; words: string; keyGeneration: number },
@@ -373,6 +399,25 @@ export interface Api {
   // ---- presence gate and plaintext export ----
   setPresencePolicy: [{ policy: PresencePolicy }, void];
   presenceConfirm: [{ passphrase: Uint8Array }, { ok: boolean }];
+  /** Finish a sign-in that asked for a second step (TWO_FACTOR_REQUIRED). */
+  signInSecondStep: [{ code: string }, { usedRecoveryCode: boolean; opened: UnlockInfo | null }];
+  accountTwoFactorStatus: [void, { enabled: boolean; recoveryCodesLeft: number }];
+  accountTwoFactorSetup: [void, { secret: string; uri: string }];
+  accountTwoFactorEnable: [{ code: string }, { recoveryCodes: string[] }];
+  accountTwoFactorDisable: [{ code: string }, void];
+  /** Which ways to confirm it is you are set up on this device. */
+  presenceMethods: [void, { biometric: boolean; authenticator: boolean; biometricPossible: boolean; gateEnabled: boolean }];
+  biometricRegisterBegin: [void, { challenge: string; userId: string; rpId: string }];
+  biometricRegisterFinish: [
+    { credentialId: string; clientDataJSON: string; authenticatorData: string; publicKey: string; alg: number },
+    void,
+  ];
+  biometricConfirmBegin: [void, { challenge: string; credentialId: string; rpId: string }];
+  biometricConfirmFinish: [{ credentialId: string; clientDataJSON: string; authenticatorData: string; signature: string }, { ok: true }];
+  authenticatorSetupBegin: [void, { uri: string; secret: string }];
+  authenticatorSetupFinish: [{ code: string }, void];
+  authenticatorConfirm: [{ code: string }, { ok: true }];
+  presenceMethodRemove: [{ kind: "biometric" | "authenticator" }, void];
   exportPlaintext: [{ passphrase: Uint8Array; phrase: string }, { json: string; count: number; guarded: number }];
   attentionState: [void, { guardianRequests: number; deviceEnrolments: number }];
 

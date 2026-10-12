@@ -1,6 +1,7 @@
 // Page-side handle to the vault worker. Typed RPC over postMessage, plus a
 // subscription channel for the locks the worker initiates on its own.
 
+import { friendly } from "./friendly";
 import { isEvent, type Api, type Event, type Method, type Request, type Response } from "./protocol";
 
 const worker = new Worker(new URL("./vault.worker.ts", import.meta.url), {
@@ -34,7 +35,9 @@ worker.onmessage = (ev: MessageEvent<Response | Event>) => {
   if (!p) return;
   pending.delete(msg.rid);
   if (msg.ok) p.resolve(msg.result);
-  else p.reject(new Error(msg.error));
+  // Every screen shows the worker's errors through `friendly`, so the person
+  // reads what to do rather than which check failed.
+  else p.reject(new Error(friendly(msg.error)));
 };
 
 worker.onerror = (ev) => {

@@ -1,7 +1,9 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { call, passphraseBytes } from "../vault/client";
+import { friendly } from "../vault/friendly";
+import { SecondStep } from "./SecondStep";
 import { registerPasskey, signInWithPasskey } from "../vault/passkey";
-import { accountLabelError, foldLabel, type SyncOutcome, type SyncStatus } from "../vault/protocol";
+import { accountLabelError, foldLabel, type SyncOutcome, type SyncStatus, TWO_FACTOR_REQUIRED } from "../vault/protocol";
 
 // Account and synchronisation.
 //
@@ -21,7 +23,14 @@ import { accountLabelError, foldLabel, type SyncOutcome, type SyncStatus } from 
 
 type Mode = "passkey" | "name";
 
-export function SyncPanel({ onClose }: { onClose: () => void }) {
+export function SyncPanel({
+  onClose,
+  onSignedInChange,
+}: {
+  onClose: () => void;
+  /** Told whether this vault is signed in, each time the panel refreshes. */
+  onSignedInChange?: (signedIn: boolean) => void;
+}) {
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -31,10 +40,13 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
   const [pass, setPass] = useState("");
   const [labelFault, setLabelFault] = useState<string | null>(null);
   const [peers, setPeers] = useState(0);
+  const [secondStep, setSecondStep] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      setStatus(await call("syncState", undefined));
+      const s = await call("syncState", undefined);
+      setStatus(s);
+      onSignedInChange?.(s.authenticated);
       try {
         const d = await call("deviceState", undefined);
         setPeers(d.roster.filter((r) => r.role === 1 && r.standing === "approved" && r.revokedAt === 0).length);
@@ -44,7 +56,7 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, []);
+  }, [onSignedInChange]);
 
   // The vault also syncs on its own while open; keep what is shown current.
   useEffect(() => {
@@ -59,7 +71,9 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg === TWO_FACTOR_REQUIRED) setSecondStep(true);
+      else setError(msg);
     } finally {
       setBusy(null);
       await refresh();
@@ -90,49 +104,64 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="card narrow settings">
-      <h2>Account &amp; sync</h2>
+      <span className="eyebrow">Online copy</span>
+      <h2>{authed ? "Your online copy is on" : "Turn on your online copy"}</h2>
 
-      <p className="muted small">
-        Signing in proves who you are to the server. It does not unlock your vault and never sends a key — the
-        server stores encrypted bytes it cannot open.
+      <p className="muted">
+        Keeps a locked copy of your vault online, so nothing is lost if this device breaks — and lets you open it on
+        your phone or another computer. We only ever hold scrambled data we cannot read.
       </p>
 
       {!storageOk && (
         <div className="danger-zone">
           <p>
-            <strong>This browser is not storing anything, so the server copy is the only one that lasts.</strong>{" "}
-            Sync still works and is worth doing: what you send is encrypted here first, and signing in on any
-            browser with your passphrase brings it back. What is in this tab disappears when the tab closes.
+            <strong>This browser isn't keeping anything (private window?), so the online copy is the only one that lasts.</strong>{" "}
+            Turn it on: everything is locked here before it is sent, and signing in on any browser with your main
+            password brings it back. What is only in this tab disappears when the tab closes.
           </p>
         </div>
       )}
 
-      {!authed ? (
+      {!authed && secondStep ? (
+        <SecondStep
+          onDone={async () => {
+            // Learn the signed-in state before leaving this step, so the empty
+            // sign-in form never flashes up while the first sync runs.
+            await refresh();
+            setSecondStep(false);
+          }}
+          onCancel={() => setSecondStep(false)}
+        />
+      ) : !authed ? (
         <>
           <div className="row wrap tabs">
             <button type="button" className={mode === "name" ? "primary" : ""} onClick={() => setMode("name")}>
-              Account name
+              Use a name (works everywhere)
             </button>
             <button type="button" className={mode === "passkey" ? "primary" : ""} onClick={() => setMode("passkey")}>
-              Passkey
+              Use a passkey (this device)
             </button>
           </div>
 
           {mode === "name" ? (
-            <form onSubmit={submitName("accountSignIn")}>
+            <form onSubmit={submitName("accountRegister")}>
+              <p className="hint">
+                <strong>First time?</strong> Pick any name and press <em>Turn on online copy</em>. <strong>Already did
+                this on another device?</strong> Type the same name and press <em>Sign in</em>.
+              </p>
               <label>
-                Account name
+                Name for your online copy
                 <input
                   value={label}
                   autoComplete="username"
                   onChange={(e) => (setLabel(e.target.value), setLabelFault(null))}
                   disabled={busy !== null}
-                  placeholder="a name only you need to remember"
+                  placeholder="any name you'll remember, e.g. riya-vault"
                 />
               </label>
               {labelFault && <p className="error">{labelFault}</p>}
               <label>
-                Master passphrase
+                Main password
                 <input
                   type="password"
                   autoComplete="current-password"
@@ -142,19 +171,14 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
                 />
               </label>
               <p className="hint">
-                The same passphrase that unlocks this vault. It is never sent: it derives a signing key here, and
-                the server only ever sees a signature.
+                The same main password that opens this vault. It is never sent — it only proves it's you.
               </p>
               <div className="row wrap">
                 <button type="submit" className="primary" disabled={busy !== null || !label || !pass}>
-                  {busy === "accountSignIn" ? "Deriving key…" : "Sign in"}
+                  {busy === "accountRegister" ? "Turning it on…" : "Turn on online copy"}
                 </button>
-                <button
-                  type="button"
-                  disabled={busy !== null || !label || !pass}
-                  onClick={submitName("accountRegister")}
-                >
-                  {busy === "accountRegister" ? "Creating…" : "Create account"}
+                <button type="button" disabled={busy !== null || !label || !pass} onClick={submitName("accountSignIn")}>
+                  {busy === "accountSignIn" ? "Signing in…" : "Sign in"}
                 </button>
               </div>
             </form>
@@ -166,7 +190,7 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
                 disabled={busy !== null}
                 onClick={() => run("register", registerPasskey)}
               >
-                {busy === "register" ? "Waiting for your device…" : "Create account with a passkey"}
+                {busy === "register" ? "Waiting for your device…" : "Turn on with a passkey"}
               </button>
               <button type="button" disabled={busy !== null} onClick={() => run("login", signInWithPasskey)}>
                 {busy === "login" ? "Waiting…" : "Sign in"}
@@ -174,44 +198,41 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
             </div>
           )}
 
-          <p className="muted small">
-            {mode === "name" ? (
-              <>
-                <strong>The trade-off:</strong> anyone who steals the server's database can try passphrases against
-                your account offline. Argon2id makes each guess expensive, but a weak passphrase is the whole of
-                your protection here. A passkey has no such weakness — use one where your device offers it.
-              </>
-            ) : (
-              <>
-                <strong>The trade-off:</strong> a passkey lives in this device's authenticator. If you lose the
-                device and have no other, the account is not reachable — which is why an account name is offered
-                as well.
-              </>
-            )}
-          </p>
+          <details className="advanced">
+            <summary>Name or passkey — which one should I use?</summary>
+            <p className="small muted">
+              <strong>A name</strong> works from any browser, with nothing to carry. It is exactly as strong as
+              your main password: if someone stole our server's data, they could try to guess it. Each guess is made
+              deliberately slow, but a long main password is what really protects you.
+            </p>
+            <p className="small muted">
+              <strong>A passkey</strong> can't be guessed at all, but it lives on this device. If you lose the device
+              and have no other, you can't reach the account — so keep the name option as well.
+            </p>
+          </details>
         </>
       ) : (
         <>
           <div className="field">
             <dt>Status</dt>
-            <dd>Signed in · server cursor {status?.cursor ?? 0}</dd>
+            <dd>On — your changes are saved online by themselves</dd>
           </div>
           <div className="field">
-            <dt>Waiting to send</dt>
+            <dt>Not saved online yet</dt>
             <dd>
               {status?.pendingRecords ?? 0} password{status?.pendingRecords === 1 ? "" : "s"},{" "}
               {status?.pendingFiles ?? 0} document{status?.pendingFiles === 1 ? "" : "s"}
             </dd>
           </div>
           <div className="field">
-            <dt>Last synced</dt>
+            <dt>Last saved online</dt>
             <dd>
               {status?.lastSyncAt ? new Date(status.lastSyncAt).toLocaleString() : "Not yet"}
-              <span className="muted"> · syncs by itself every minute while open</span>
+              <span className="muted"> · saves by itself every minute while open</span>
             </dd>
           </div>
           {status?.lastError && !error && busy === null && (
-            <p className="hint warn">The last sync did not finish: {status.lastError}</p>
+            <p className="hint warn">The last save didn't finish. {friendly(status.lastError)}</p>
           )}
 
           <div className="row wrap">
@@ -226,7 +247,7 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
                 })
               }
             >
-              {busy === "sync" ? "Syncing…" : "Sync now"}
+              {busy === "sync" ? "Saving…" : "Save online now"}
             </button>
             <button
               type="button"
@@ -239,9 +260,9 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
 
           {last && (
             <p className="muted small">
-              Sent {last.pushed.records + last.pushed.files}, received {last.pulled.records + last.pulled.files}.
+              Sent {last.pushed.records + last.pushed.files} change(s), got {last.pulled.records + last.pulled.files} from your other devices.
               {last.rejected.length > 0 && (
-                <strong className="error"> {last.rejected.length} object(s) failed their integrity check.</strong>
+                <strong className="error"> {last.rejected.length} item(s) didn't pass a safety check and were skipped.</strong>
               )}
             </p>
           )}
@@ -250,24 +271,26 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
 
       {error && <p className="error">{error}</p>}
 
-      <p className="muted small">
-        <strong>What the server can and cannot do:</strong> every sync checks a signed list of everything this
-        vault holds, deletions included. An item that is withheld, swapped, or rolled back fails that check and
-        sync stops rather than applying it. What a server can still do is refuse to answer — no amount of
-        cryptography turns that into service.
-      </p>
-      {peers >= 2 ? (
+      <details className="advanced">
+        <summary>Could the server cheat? (details)</summary>
         <p className="muted small">
-          <strong>{peers} approved devices compare notes.</strong> Each sync checks what the others signed, so a server
-          showing them two different histories is caught.
+          Every save checks a signed list of everything your vault holds, deletions included. If anything is held back,
+          swapped or rolled back, the check fails and saving stops instead of accepting it. What a server can still do is
+          stop answering — no encryption can force it to.
         </p>
-      ) : (
-        <p className="muted small">
-          <strong>With one device, a split view cannot be ruled out.</strong> A server showing two devices two
-          different histories is caught by comparing what each one signed. There is nobody to compare with until a
-          second device is added.
-        </p>
-      )}
+        {peers >= 2 ? (
+          <p className="muted small">
+            <strong>{peers} of your devices compare notes</strong> every time they save, so a server showing them two different
+            histories is caught.
+          </p>
+        ) : (
+          <p className="muted small">
+            <strong>With one device, there is nothing to compare against.</strong> Once you add a second device, each
+            one checks what the other saw, so a server showing them different histories is caught.
+          </p>
+        )}
+        {authed && <p className="muted small">Technical: server position {status?.cursor ?? 0}</p>}
+      </details>
 
       <button type="button" onClick={onClose}>
         Done

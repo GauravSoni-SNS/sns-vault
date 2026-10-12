@@ -1465,7 +1465,7 @@ p.error {
 
 @media (max-width: 1080px) {
   :root {
-    --rail-w: 76px;
+    --rail-w: 88px;
   }
   .rail {
     padding: 14px 8px;
@@ -1489,7 +1489,7 @@ p.error {
     text-align: center;
   }
   .rail-item .label {
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     font-size: 10.5px;
     line-height: 1.15;
     font-weight: 500;
@@ -1864,4 +1864,695 @@ ol.steps li {
   .pair-code {
     font-size: 28px;
   }
+}
+
+/* ================================================================ HOME & HELP */
+
+.home {
+  max-width: 820px;
+  width: 100%;
+}
+.checklist .title-row {
+  align-items: flex-end;
+}
+.progress {
+  height: 8px;
+  margin: 16px 0 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.progress > i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--brass-bright), var(--brass));
+  border-radius: 999px;
+  transition: width 0.4s ease;
+}
+.steps-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.step.done {
+  background: transparent;
+  border-style: dashed;
+}
+.step.done .step-body strong {
+  color: var(--muted);
+}
+.step-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--brass-line);
+  background: var(--brass-soft);
+  color: var(--brass);
+}
+.step-mark svg {
+  width: 18px;
+  height: 18px;
+}
+.step.done .step-mark {
+  background: var(--ok-soft);
+  border-color: transparent;
+  color: var(--ok);
+}
+.step-body {
+  flex: 1 1 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.step-body > span {
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+.tile {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  align-items: center;
+  justify-content: stretch;
+  gap: 2px 12px;
+  padding: 16px 18px;
+  min-height: 0;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.tile:hover:not(:disabled) {
+  border-color: var(--brass-line);
+  background: var(--raised);
+}
+.tile > svg {
+  grid-row: span 2;
+  width: 22px;
+  height: 22px;
+  color: var(--brass);
+}
+.tile-value {
+  font: 600 22px/1.1 var(--serif);
+  color: var(--text);
+}
+.tile-label {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.plain-list {
+  list-style: none;
+  margin: 12px 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.plain-list li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  line-height: 1.5;
+}
+.plain-list svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  color: var(--brass);
+}
+
+.glossary {
+  margin: 10px 0 0;
+}
+.glossary .term {
+  display: grid;
+  grid-template-columns: minmax(130px, 30%) 1fr;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px dashed var(--border);
+}
+.glossary .term:last-child {
+  border-bottom: none;
+}
+.glossary dt {
+  font-weight: 600;
+}
+.glossary dd {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.faq details {
+  border-bottom: 1px dashed var(--border);
+}
+.faq details:last-child {
+  border-bottom: none;
+}
+.faq summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 0;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+.faq summary svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--brass);
+}
+.faq details[open] summary {
+  color: var(--brass);
+}
+.faq details p {
+  margin: 0 0 16px 28px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+.habits {
+  margin: 10px 0 0;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  line-height: 1.5;
+}
+button.link.inline {
+  display: inline;
+  padding: 0;
+  font: inherit;
+}
+
+@media (max-width: 760px) {
+  .glossary .term {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .step .primary {
+    width: 100%;
+  }
+}
+
+/* =============================================================== SECURITY AREA */
+
+.security-head {
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 28px 20px 0;
+}
+.security-head .page-head {
+  margin-bottom: 16px;
+}
+/* The page under the tabs starts at the top, not vertically centred. */
+.security-head + .center {
+  min-height: 0;
+  justify-content: flex-start;
+  padding-top: 18px;
+}
+.seg-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  scrollbar-width: thin;
+}
+.seg {
+  flex: 1 0 auto;
+  position: relative;
+  min-height: 40px;
+  padding: 8px 14px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.seg svg {
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+}
+.seg:hover:not(:disabled) {
+  background: var(--surface);
+}
+.seg.active {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+.seg.active svg {
+  color: var(--brass);
+}
+.seg .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+/* -------------------------------------------------- confirm-it's-you methods */
+
+.methods {
+  list-style: none;
+  margin: 18px 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.method {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.method.on {
+  border-color: var(--ok);
+  background: var(--ok-soft);
+}
+.method-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--brass-soft);
+  color: var(--brass);
+}
+.method.on .method-icon {
+  background: var(--surface);
+  color: var(--ok);
+}
+.method-icon svg {
+  width: 22px;
+  height: 22px;
+}
+.method-body {
+  flex: 1 1 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.method-body > span {
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.method-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.totp-setup {
+  margin-top: 14px;
+  padding: 18px;
+  border: 1px dashed var(--brass-line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.totp-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px;
+  align-items: flex-start;
+  margin: 12px 0;
+}
+.totp-grid > form {
+  flex: 1 1 220px;
+}
+.qr {
+  flex: none;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  max-width: 100%;
+  height: auto;
+}
+.setup-key {
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  letter-spacing: 0.08em;
+  word-break: break-all;
+  user-select: all;
+}
+.ok-text {
+  color: var(--ok);
+}
+.presence-alt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 10px;
+}
+
+/* ------------------------------------------------------------ list quick copy */
+
+.list li.row-with-action {
+  position: relative;
+}
+.quick-copy {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-height: 0;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 8px;
+  background: var(--surface);
+  border-color: var(--border);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.quick-copy svg {
+  width: 16px;
+  height: 16px;
+}
+.list li.row-with-action:hover .quick-copy,
+.quick-copy:focus-visible {
+  opacity: 1;
+}
+/* Touch screens have no hover: always show it there. */
+@media (hover: none) {
+  .quick-copy {
+    opacity: 1;
+  }
+}
+
+/* ======================================================== TWO-STEP SIGN-IN */
+
+.second-step {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.recovery-codes {
+  margin-top: 12px;
+  padding: 18px;
+  border: 1px solid var(--brass-line);
+  border-radius: var(--radius);
+  background: var(--brass-soft);
+  color: var(--text);
+}
+.code-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px 18px;
+  margin: 12px 0 16px;
+  padding-left: 22px;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  user-select: all;
+}
+
+/* Installed app on phones with a notch or home bar: keep clear of them. */
+@supports (padding: env(safe-area-inset-top)) {
+  body {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* ================================================================== SAFETY */
+/* One plain list instead of tabs: each row says what it is for. */
+
+.safety {
+  width: 100%;
+  max-width: 720px;
+}
+.safety .page-head p {
+  margin-top: 6px;
+}
+.safety-group {
+  margin: 26px 0 10px;
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.safety-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.safety-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 18px;
+  min-height: 72px;
+  text-align: left;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.safety-row:hover {
+  border-color: var(--brass-line);
+  transform: translateY(-1px);
+}
+.safety-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--brass-soft);
+  color: var(--brass);
+}
+.safety-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.safety-text strong {
+  font-size: 16px;
+}
+.safety-text span {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.safety-go {
+  flex: none;
+  font-size: 26px;
+  line-height: 1;
+  color: var(--muted);
+}
+.safety-advanced {
+  margin-top: 26px;
+}
+.safety-advanced > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-2);
+  padding: 8px 0;
+}
+.safety-advanced .safety-list {
+  margin-top: 10px;
+}
+.safety-crumb {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 24px 0;
+  color: var(--muted);
+}
+.safety-crumb strong {
+  color: var(--text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .safety-row {
+    transition: none;
+  }
+  .safety-row:hover {
+    transform: none;
+  }
+}
+
+/* ============================================================ HOME ACTIONS */
+/* The two things people come to do, as the largest targets on the page. */
+
+.home-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.home-action {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 88px;
+  padding: 18px 20px;
+  text-align: left;
+  background: var(--ink);
+  color: var(--on-ink);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.home-action:hover {
+  background: var(--ink-hover);
+  transform: translateY(-1px);
+}
+.home-action strong {
+  display: block;
+  font-size: 18px;
+}
+.home-action small {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 1.4;
+  opacity: 0.85;
+}
+.home-action-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--brass-bright);
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-action {
+    transition: none;
+  }
+  .home-action:hover {
+    transform: none;
+  }
+}
+
+/* Phones and narrow windows: the whole door scrolls as one page, and the plate
+   becomes a short header — otherwise it stays put and covers half the screen
+   while the form scrolls underneath it. */
+@media (max-width: 860px) {
+  .door {
+    display: block;
+    overflow-y: auto;
+  }
+  .door-form {
+    overflow: visible;
+    padding: 20px 16px 32px;
+  }
+  .door-plate {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    align-items: center;
+    column-gap: 14px;
+    row-gap: 4px;
+    padding: 18px 20px;
+    text-align: left;
+  }
+  .door-plate::before {
+    inset: 8px;
+  }
+  .door-plate .dial {
+    grid-row: 1 / span 2;
+    width: 64px;
+    height: 64px;
+  }
+  .door-plate .dial-status {
+    display: none;
+  }
+  .door-plate h1 {
+    font-size: 21px;
+    text-align: left;
+  }
+  .door-plate p {
+    grid-column: 2;
+    text-align: left;
+    font-size: 14px;
+    max-width: none;
+  }
+  .door-plate h1 {
+    grid-column: 2;
+    align-self: end;
+  }
+  .door-plate .promises {
+    display: none;
+  }
+}
+
+/* =========================================================== PASSWORD CHECK */
+.health-list {
+  list-style: none;
+  margin: 8px 0 16px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.health-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-text);
 }

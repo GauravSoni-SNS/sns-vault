@@ -1,0 +1,19 @@
+{
+  "name": "SNS Vault",
+  "short_name": "SNS Vault",
+  "description": "Your private password and document vault. Encrypted on your device with a key only you hold.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#1f3d34",
+  "theme_color": "#1f3d34",
+  "categories": ["productivity", "security", "utilities"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

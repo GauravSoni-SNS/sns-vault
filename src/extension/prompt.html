@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SNS Vault</title>
+    <link rel="stylesheet" href="prompt.css" />
+  </head>
+  <body>
+    <main id="box" aria-live="polite">
+      <header>
+        <img src="icons/favicon-32.png" alt="" width="20" height="20" />
+        <strong>SNS Vault</strong>
+        <button id="close" type="button" class="x" aria-label="Close">×</button>
+      </header>
+      <h1 id="title">Save this login?</h1>
+      <p id="who"></p>
+      <p id="note" class="note"></p>
+      <div id="actions" class="actions">
+        <button id="save" type="button" class="primary">Save</button>
+        <button id="not-now" type="button">Not now</button>
+        <button id="never" type="button" class="link">Never for this site</button>
+      </div>
+    </main>
+    <script type="module" src="prompt.js"></script>
+  </body>
+</html>

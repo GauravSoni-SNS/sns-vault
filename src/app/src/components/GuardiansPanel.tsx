@@ -89,8 +89,8 @@ export function GuardiansPanel() {
       setWords("");
       setLost(false);
       setNote(
-        `${out.count} guarded item${out.count === 1 ? "" : "s"} opened with your recovery key and returned to standard protection. ` +
-          `${out.guardiansRemoved} guardian${out.guardiansRemoved === 1 ? " was" : "s were"} removed, and your vault key was rotated to generation ${out.keyGeneration}.`,
+        `${out.count} guarded item${out.count === 1 ? "" : "s"} opened with your backup words and returned to standard protection. ` +
+          `${out.guardiansRemoved} guardian${out.guardiansRemoved === 1 ? " was" : "s were"} removed, and everything now has new locks.`,
       );
       setNewWords(out.words);
       await refresh();
@@ -100,7 +100,7 @@ export function GuardiansPanel() {
   if (newWords) {
     // The recovery key was just used, so it has been replaced. The old words
     // are dead; these are the only ones that work now.
-    return <RecoveryKeyCard words={newWords} title="Your new recovery key" onDone={() => setNewWords(null)} />;
+    return <RecoveryKeyCard words={newWords} title="Your new backup words" onDone={() => setNewWords(null)} />;
   }
 
   return (
@@ -117,7 +117,8 @@ export function GuardiansPanel() {
       {error && <p className="error">{error}</p>}
       {retry && (
         <PresencePrompt
-          reason="A guardian decides who opens your guarded items. Enter your master passphrase before adding one, so an unlocked screen left unattended is not enough."
+          passphraseOnly
+          reason="A guardian decides who opens your guarded items. Enter your main password before adding one, so an unlocked screen left unattended is not enough."
           onConfirmed={() => {
             const fn = retry;
             setRetry(null);
@@ -146,7 +147,7 @@ export function GuardiansPanel() {
       {summary.needingRecoveryRewrap > 0 && (
         <p className="hint warn">
           {summary.needingRecoveryRewrap} guarded item{summary.needingRecoveryRewrap === 1 ? " is" : "s are"} still tied to
-          an earlier recovery key. Open each once with a guardian and it moves to your current one.
+          earlier backup words. Open each once with a guardian and it moves to your current one.
         </p>
       )}
 
@@ -192,7 +193,7 @@ export function GuardiansPanel() {
                         {summary.guardians <= 1 && summary.guarded > 0 ? (
                           <>
                             <strong>This is your only guardian.</strong> Your {summary.guarded} guarded item
-                            {summary.guarded === 1 ? "" : "s"} will then open only with your 24-word recovery key. Removal is
+                            {summary.guarded === 1 ? "" : "s"} will then open only with your 24 backup words. Removal is
                             permanent — this guardian cannot be restored, only paired again.
                           </>
                         ) : (
@@ -286,26 +287,26 @@ export function GuardiansPanel() {
       <section className="card">
         <span className="eyebrow">If you lose your guardians</span>
         <p className="small">
-          Your 24-word recovery key is the guardian of last resort. With it, every guarded item can be opened and
+          Your 24 backup words are the guardian of last resort. With it, every guarded item can be opened and
           returned to standard protection — no guardian needed.
         </p>
         {!lost ? (
           <button type="button" className="link" onClick={() => setLost(true)}>
-            I've lost my guardians — open guarded items with my recovery key
+            I've lost my guardians — open guarded items with my backup words
           </button>
         ) : (
           <form onSubmit={downgrade}>
             <div className="danger-zone">
               <p className="small">
-                This opens every guarded item your recovery key can open and returns it to standard protection. Then,
-                because the recovery key has been used, <strong>all your guardians are removed</strong>, your vault key
-                is rotated, and you are given a <strong>new</strong> recovery key — the old words stop working.
+                This opens every guarded item your backup words can open and returns it to standard protection. Then,
+                because the backup words have been used, <strong>all your guardians are removed</strong>, your vault key
+                is rotated, and you are given a <strong>new</strong> backup words — the old words stop working.
               </p>
               {summary.needingRecoveryRewrap > 0 && (
                 <p className="small">
                   <strong>
                     {summary.needingRecoveryRewrap} guarded item{summary.needingRecoveryRewrap === 1 ? " is" : "s are"} tied
-                    to an earlier recovery key
+                    to earlier backup words
                   </strong>{" "}
                   and will not open with this one. If you still have a guardian, open{" "}
                   {summary.needingRecoveryRewrap === 1 ? "it" : "them"} with the guardian first.
@@ -313,11 +314,11 @@ export function GuardiansPanel() {
               )}
             </div>
             <label>
-              Recovery key
+              Backup words
               <textarea rows={3} value={words} onChange={(e) => setWords(e.target.value)} autoComplete="off" spellCheck={false} />
             </label>
             <label>
-              Your current passphrase
+              Your current main password
               <input type="password" autoComplete="current-password" value={lostPass} onChange={(e) => setLostPass(e.target.value)} />
             </label>
             <div className="row wrap">
@@ -331,7 +332,7 @@ export function GuardiansPanel() {
           </form>
         )}
         <p className="hint">
-          Without guardians and without the recovery key, guarded items cannot be opened by anyone. Your other items
+          Without guardians and without the backup words, guarded items cannot be opened by anyone. Your other items
           stay available.
         </p>
       </section>

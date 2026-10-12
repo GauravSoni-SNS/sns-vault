@@ -301,3 +301,19 @@ export async function wipe(): Promise<void> {
     tx.onabort = () => resolve();
   });
 }
+
+// ------------------------------------------------------- sealed local settings
+//
+// Small per-device settings that must not be readable or swappable on disk —
+// how this device confirms it is you. The value stored here is already sealed
+// by the core (Session::seal_local_setting); this is only where it is kept.
+
+const SETTING_PREFIX = "setting:";
+
+export async function localSetting(name: string): Promise<string | null> {
+  return (await get<string>(SETTING_PREFIX + name)) ?? null;
+}
+
+export async function setLocalSetting(name: string, sealedHex: string | null): Promise<boolean> {
+  return put(SETTING_PREFIX + name, sealedHex);
+}

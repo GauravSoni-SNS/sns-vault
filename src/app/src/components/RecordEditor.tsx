@@ -57,18 +57,19 @@ export function RecordEditor({
 
   return (
     <form className="record editor" onSubmit={submit}>
-      <h2>{initial ? "Edit item" : "New item"}</h2>
+      <h2>{initial ? "Edit password" : "New password"}</h2>
 
       <label>
         Title
-        <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus maxLength={1024} />
+        <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus maxLength={1024} placeholder="e.g. Gmail, Bank, Netflix" />
       </label>
 
       <label>
-        Username
+        Username or email
         <input
           value={username}
           onChange={(e) => setUsername(e.target.value)}
+          placeholder="you@example.com"
           autoComplete="off"
           spellCheck={false}
           maxLength={1024}
@@ -112,7 +113,7 @@ export function RecordEditor({
 
       <label>
         Tags <span className="muted small">(comma separated)</span>
-        <input value={tags} onChange={(e) => setTags(e.target.value)} />
+        <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="e.g. work, banking" />
       </label>
 
       <label>

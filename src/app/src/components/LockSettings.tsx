@@ -1,16 +1,14 @@
 import { useEffect, useState } from "react";
 import { call } from "../vault/client";
 import { clearOnLock } from "../vault/clipboard";
-import { CLIPBOARD_TTL_CHOICES_MS, IDLE_CHOICES_MS, type LockPolicy, type PresencePolicy } from "../vault/protocol";
+import { CLIPBOARD_TTL_CHOICES_MS, IDLE_CHOICES_MS, type LockPolicy } from "../vault/protocol";
 import {
   type ThemeChoice,
   loadClipboardTtlMs,
   loadLockPolicy,
-  loadPresencePolicy,
   loadTheme,
   saveClipboardTtlMs,
   saveLockPolicy,
-  savePresencePolicy,
   saveTheme,
 } from "../vault/settings";
 
@@ -23,14 +21,7 @@ export function LockSettings({ onClose }: { onClose: () => void }) {
   const [storage, setStorage] = useState<{ persistent: boolean; reason: string | null } | null>(null);
   const [repairing, setRepairing] = useState(false);
   const [confirmRepair, setConfirmRepair] = useState(false);
-  const [presence, setPresence] = useState<PresencePolicy>(loadPresencePolicy);
   const [theme, setTheme] = useState<ThemeChoice>(loadTheme);
-
-  async function applyPresence(next: PresencePolicy) {
-    setPresence(next);
-    savePresencePolicy(next);
-    await call("setPresencePolicy", { policy: next });
-  }
 
   useEffect(() => {
     let live = true;
@@ -69,24 +60,6 @@ export function LockSettings({ onClose }: { onClose: () => void }) {
         ))}
       </div>
 
-      <div className="divider" />
-      <span className="eyebrow">Showing passwords</span>
-      <h2>Confirm it's you</h2>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={presence.enabled}
-          onChange={(e) => void applyPresence({ ...presence, enabled: e.target.checked })}
-        />
-        <span>
-          Ask for my master passphrase before showing or copying a password, at most once every{" "}
-          {Math.round(presence.graceMs / 60_000)} minutes.
-        </span>
-      </label>
-      <p className="hint">
-        This stops someone using your computer while you are away from it. It does not stop software already running
-        on it — for that, guard the item.
-      </p>
 
       <div className="divider" />
       <h2>Auto-lock</h2>
@@ -119,7 +92,7 @@ export function LockSettings({ onClose }: { onClose: () => void }) {
         counting when the tab is throttled — which is exactly when the computer tends to be unattended.
       </p>
       <p className="muted small">
-        Locking wipes the vault key and every decrypted record from memory. Closing the tab has the same effect.
+        Locking closes the vault and clears everything you opened from this device's memory. Closing the tab does the same.
       </p>
 
       <div className="divider" />
@@ -168,7 +141,7 @@ export function LockSettings({ onClose }: { onClose: () => void }) {
 
       <div className="divider" />
 
-      <h2>Local storage</h2>
+      <h2>Stored on this device</h2>
 
       <div className="field">
         <dt>Status</dt>

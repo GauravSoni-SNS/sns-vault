@@ -125,6 +125,7 @@ pub mod labels {
     pub const SECRETS: &str = "sns_vault/v1/vault-secrets";
     /// Encrypts device names in the roster, so the server never learns them.
     pub const DEVICE_NAMES: &str = "sns_vault/v1/device-names";
+    pub const LOCAL_SETTINGS: &str = "sns_vault/v1/local-settings";
     /// Prefix; the device id is appended, so each device gets its own key.
     pub const DEVICE: &str = "sns_vault/v1/device";
 }

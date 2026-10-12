@@ -1,7 +1,8 @@
 import { type FormEvent, useState } from "react";
 import { Door } from "../components/Door";
 import { call, passphraseBytes } from "../vault/client";
-import { accountLabelError, foldLabel, type UnlockInfo } from "../vault/protocol";
+import { accountLabelError, foldLabel, TWO_FACTOR_REQUIRED, type UnlockInfo } from "../vault/protocol";
+import { SecondStep } from "../components/SecondStep";
 
 // Opening an existing vault in a new browser.
 //
@@ -16,6 +17,7 @@ export function SignInScreen({ onOpened, onBack }: { onOpened: (i: UnlockInfo) =
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [secondStep, setSecondStep] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -33,7 +35,9 @@ export function SignInScreen({ onOpened, onBack }: { onOpened: (i: UnlockInfo) =
       const info = await call("signInAndOpen", { label: foldLabel(label), passphrase: bytes }, [bytes.buffer]);
       await onOpened(info);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg === TWO_FACTOR_REQUIRED) setSecondStep(true);
+      else setError(msg);
       setBusy(false);
     }
   }
@@ -41,29 +45,38 @@ export function SignInScreen({ onOpened, onBack }: { onOpened: (i: UnlockInfo) =
   return (
     <Door
       title="Open your vault here"
-      tagline="Already use SNS Vault on another device? Sign in and your vault comes to this browser, still encrypted."
+      tagline="Already use SNS Vault on another device? Sign in and your vault comes to this device, still locked."
       dial={busy ? "spinning" : "idle"}
-      dialStatus={busy ? "Signing in and opening" : "Existing vault"}
+      dialStatus={busy ? "Signing in and opening" : "Your vault"}
     >
+      {secondStep ? (
+        <div className="card">
+          <SecondStep
+            onDone={async (r) => {
+              if (r.opened) await onOpened(r.opened);
+            }}
+            onCancel={() => setSecondStep(false)}
+          />
+        </div>
+      ) : (
       <form className="card" onSubmit={submit}>
         <span className="eyebrow">Sign in</span>
-        <h2>Your account</h2>
+        <h2>Sign in to your online copy</h2>
         <label>
-          Account name
+          The name you chose for your online copy
           <input value={label} onChange={(e) => setLabel(e.target.value)} autoComplete="username" autoFocus disabled={busy} />
         </label>
         <label>
-          Master passphrase
+          Main password
           <input type="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} disabled={busy} />
         </label>
         <p className="hint">
-          Your passphrase is never sent. It signs a challenge to prove who you are, then opens the vault on this
-          device.
+          Your main password is never sent — this device uses it to prove it's you, then opens your vault here.
         </p>
         {error && <p className="error">{error}</p>}
         <div className="row">
           <button type="submit" className="primary big block" disabled={busy || !label || !pass}>
-            {busy ? "Opening your vault…" : "Sign in and open"}
+            {busy ? "Opening your vault…" : "Sign in and open my vault"}
           </button>
         </div>
         <div className="divider" />
@@ -71,6 +84,7 @@ export function SignInScreen({ onOpened, onBack }: { onOpened: (i: UnlockInfo) =
           Back
         </button>
       </form>
+      )}
     </Door>
   );
 }

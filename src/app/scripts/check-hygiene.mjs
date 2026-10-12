@@ -41,7 +41,12 @@ function walk(dir, exts, skip = []) {
 }
 
 const rustFiles = walk(join(core, "src"), [".rs"]);
-const tsFiles = walk(join(app, "src"), [".ts", ".tsx"], ["core-pkg"]);
+const extension = resolve(app, "..", "extension");
+const tsFiles = [
+  ...walk(join(app, "src"), [".ts", ".tsx"], ["core-pkg"]),
+  // The browser extension handles caught logins: the same rules apply to it.
+  ...walk(extension, [".ts"], ["dist", "node_modules", ".d.ts"]),
+];
 
 // ---------------------------------------------------------------- Rust rules
 
@@ -93,7 +98,7 @@ for (const file of rustFiles) {
 
 // ------------------------------------------------------------ TypeScript rules
 
-const SECRET_SURFACE = ["vault/", "components/RecordDetail", "components/RecordEditor", "components/Generator"];
+const SECRET_SURFACE = ["vault/", "components/RecordDetail", "components/RecordEditor", "components/Generator", "/extension/"];
 
 for (const file of tsFiles) {
   const code = stripComments(readFileSync(file, "utf8"));

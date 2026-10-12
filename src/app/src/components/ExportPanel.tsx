@@ -74,7 +74,7 @@ export function ExportPanel() {
             </p>
           </div>
           <label>
-            Master passphrase
+            Main password
             <input type="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} />
           </label>
           <label>

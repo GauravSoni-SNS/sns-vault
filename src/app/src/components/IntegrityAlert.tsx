@@ -57,9 +57,8 @@ export function IntegrityAlert() {
     return (
       <div className="storage-notice" role="status">
         <span>
-          <strong>Rollback detection is limited in this browser.</strong> The vault cannot remember which version
-          it last verified, so a server that served an older copy would not be caught. Everything is still
-          encrypted and every item is still checked individually.
+          <strong>This browser can't keep one extra safety record</strong> (private window?). Your vault is still
+          locked and every item is still checked — only one rare kind of trick by the server would go unnoticed.
         </span>
       </div>
     );
@@ -68,12 +67,20 @@ export function IntegrityAlert() {
   return (
     <div className="integrity-alert" role="alert">
       <div>
-        <strong>Sync stopped — this vault's server did not pass its integrity check ({fault.check}).</strong>
-        <p>{EXPLAIN[fault.check] ?? fault.message}</p>
-        <p className="small">
-          <strong>Nothing was changed on this device.</strong> Your vault is intact and you can keep using it
-          offline. Syncing will not run again until you clear this, and it will not be retried automatically.
+        <strong>Saving online is paused for your safety.</strong>
+        <p>
+          The online copy didn't pass a safety check, so this device stopped talking to it. This can mean someone
+          tampered with the server.
         </p>
+        <p className="small">
+          <strong>Nothing was changed on this device.</strong> Your vault is fine and you can keep using it here.
+          Saving online stays paused until you press the button. If you didn't expect this, save a backup file now
+          to be safe.
+        </p>
+        <details className="small">
+          <summary>Technical details ({fault.check})</summary>
+          <p>{EXPLAIN[fault.check] ?? fault.message}</p>
+        </details>
         <p className="small muted">Detected {new Date(fault.at).toLocaleString()}.</p>
       </div>
       <button
@@ -89,7 +96,7 @@ export function IntegrityAlert() {
           }
         }}
       >
-        I understand — clear
+        I understand — try again
       </button>
     </div>
   );

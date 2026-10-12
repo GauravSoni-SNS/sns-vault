@@ -1,0 +1,65 @@
+{
+  "manifest_version": 3,
+  "name": "SNS Vault",
+  "short_name": "SNS Vault",
+  "version": "0.1.0",
+  "description": "Saves the logins you use and fills them in next time. Locked on your device — only you can open it.",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "32": "icons/favicon-32.png",
+    "192": "icons/icon-192.png",
+    "512": "icons/icon-512.png"
+  },
+  "action": {
+    "default_title": "SNS Vault",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "32": "icons/favicon-32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/*",
+        "http://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "permissions": [
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "prompt.html",
+        "prompt.js",
+        "prompt.css",
+        "fill.html",
+        "fill.js",
+        "fill.css"
+      ],
+      "matches": [
+        "https://*/*",
+        "http://*/*"
+      ],
+      "use_dynamic_url": true
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'"
+  }
+}

@@ -144,6 +144,20 @@ impl VaultHandle {
         Ok(to_hex(&self.inner.seal_device_name(name).map_err(js_err)?))
     }
 
+    /// Seal a per-device setting (see `Session::seal_local_setting`). Hex out.
+    #[wasm_bindgen(js_name = sealLocalSetting)]
+    pub fn seal_local_setting(&self, label: &str, value: &[u8]) -> Result<String, JsError> {
+        Ok(to_hex(&self.inner.seal_local_setting(label, value).map_err(js_err)?))
+    }
+
+    /// Open a per-device setting. Fails — never returns garbage — if the blob
+    /// was written for another label, another vault, or was altered.
+    #[wasm_bindgen(js_name = openLocalSetting)]
+    pub fn open_local_setting(&self, label: &str, sealed_hex: &str) -> Result<Vec<u8>, JsError> {
+        let sealed = hex_to_vec(sealed_hex)?;
+        Ok(self.inner.open_local_setting(label, &sealed).map_err(js_err)?.to_vec())
+    }
+
     #[wasm_bindgen(js_name = openDeviceName)]
     pub fn open_device_name(&self, sealed_hex: &str) -> String {
         // A name that will not open is shown as unnamed, not as an error: it is

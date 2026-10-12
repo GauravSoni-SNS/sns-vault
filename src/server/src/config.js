@@ -162,7 +162,17 @@ export const config = {
   },
 
   isProduction,
+
+  // Two-step sign-in. The key that encrypts authenticator secrets must live
+  // outside the database it protects: 64 hex characters in SNS_TOTP_KEY.
+  twoFactor: {
+    wrapKey: /^[0-9a-fA-F]{64}$/.test(env.SNS_TOTP_KEY ?? "") ? Buffer.from(env.SNS_TOTP_KEY, "hex") : null,
+  },
 };
+
+if (config.isProduction && !config.twoFactor.wrapKey) {
+  throw new Error("production needs SNS_TOTP_KEY (64 hex characters) — the key that encrypts authenticator secrets");
+}
 
 /**
  * A `__Host-` cookie that is not Secure is not stored by any browser. Failing

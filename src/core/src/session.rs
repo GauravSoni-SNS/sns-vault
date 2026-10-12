@@ -621,6 +621,35 @@ impl Session {
         String::from_utf8(plain.to_vec()).map_err(|_| VaultError::Malformed("device name"))
     }
 
+    /// Seal a small per-device setting under the guard key, bound to `label`.
+    ///
+    /// Used for how this device confirms it is you: a passkey's public key and
+    /// an authenticator-app secret. Sealed so a copy of the browser's storage
+    /// reveals neither, and so neither can be swapped for an attacker's own —
+    /// a forged blob fails to open rather than being trusted.
+    pub fn seal_local_setting(&self, label: &str, value: &[u8]) -> Result<Vec<u8>> {
+        if label.is_empty() || label.len() > 64 || value.len() > 4096 {
+            return Err(VaultError::InvalidInput("local setting size"));
+        }
+        let key = kdf::subkey(&self.secrets.gk, &self.header.vault_id, labels::LOCAL_SETTINGS, 1)?;
+        let (nonce, ct) = aead::seal(key.expose(), &aad::local_setting(&self.header.vault_id, label), value)?;
+        let mut out = Vec::with_capacity(nonce.len() + ct.len());
+        out.extend_from_slice(&nonce);
+        out.extend_from_slice(&ct);
+        Ok(out)
+    }
+
+    pub fn open_local_setting(&self, label: &str, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+        if sealed.len() < aead::NONCE_LEN + aead::TAG_LEN {
+            return Err(VaultError::Malformed("local setting"));
+        }
+        let key = kdf::subkey(&self.secrets.gk, &self.header.vault_id, labels::LOCAL_SETTINGS, 1)?;
+        let mut nonce = [0u8; aead::NONCE_LEN];
+        nonce.copy_from_slice(&sealed[..aead::NONCE_LEN]);
+        let plain = aead::open(key.expose(), &nonce, &aad::local_setting(&self.header.vault_id, label), &sealed[aead::NONCE_LEN..])?;
+        Ok(Zeroizing::new(plain.to_vec()))
+    }
+
     // --------------------------------------------------------- guarded items
 
     /// Move an item's password and notes into a guarded blob (Part IX §3).

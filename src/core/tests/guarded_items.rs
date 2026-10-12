@@ -262,3 +262,26 @@ fn guarding_with_no_guardian_is_refused() {
     assert_eq!(s.reveal(&saved.id).unwrap(), "y");
     let _ = Secret { password: Zeroizing::new(String::new()), notes: Zeroizing::new(String::new()) };
 }
+
+/// How a device confirms it is you (a passkey's public key, an authenticator
+/// secret) is sealed beside the vault. A blob must open only under the label it
+/// was written for, only in its own vault, and must survive a key rotation.
+#[test]
+fn local_settings_are_sealed_bound_to_their_label() {
+    let mut s = Session::create(PASS, P, NOW).unwrap();
+    let sealed = s.seal_local_setting("presence.totp", b"JBSWY3DPEHPK3PXP").unwrap();
+    assert!(!sealed.windows(6).any(|w| w == b"JBSWY3"), "a setting was stored in the clear");
+    assert_eq!(&**s.open_local_setting("presence.totp", &sealed).unwrap(), b"JBSWY3DPEHPK3PXP");
+
+    assert!(s.open_local_setting("presence.webauthn", &sealed).is_err(), "one setting opened as another");
+    let other = Session::create(PASS, P, NOW).unwrap();
+    assert!(other.open_local_setting("presence.totp", &sealed).is_err(), "another vault read this setting");
+    let mut tampered = sealed.clone();
+    let last = tampered.len() - 1;
+    tampered[last] ^= 1;
+    assert!(s.open_local_setting("presence.totp", &tampered).is_err(), "an altered setting was accepted");
+
+    let rotated = s.rotate(PASS, P, NOW, &[]).unwrap();
+    let after = Session::unlock(PASS, &rotated.header).unwrap();
+    assert_eq!(&**after.open_local_setting("presence.totp", &sealed).unwrap(), b"JBSWY3DPEHPK3PXP");
+}

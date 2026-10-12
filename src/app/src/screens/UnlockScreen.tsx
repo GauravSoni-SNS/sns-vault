@@ -8,8 +8,8 @@ const WIPE_PHRASE = "DELETE";
 
 const LOCK_NOTICE: Record<LockReason, string> = {
   manual: "",
-  idle: "Locked automatically after a period of inactivity.",
-  hidden: "Locked automatically because this tab was in the background.",
+  idle: "Locked by itself because you were away for a while. Your things are safe.",
+  hidden: "Locked by itself because you switched to another tab or app. Your things are safe.",
   shutdown: "",
 };
 
@@ -84,22 +84,22 @@ export function UnlockScreen({
   return (
     <Door
       title="Welcome back"
-      tagline="Your vault is locked. Enter your master passphrase to open it."
+      tagline="Your vault is locked. Type your main password to open it."
       dial={busy ? "spinning" : "idle"}
-      dialStatus={busy ? (fromServer ? "Fetching and deriving keys" : "Deriving keys") : "Locked"}
+      dialStatus={busy ? (fromServer ? "Downloading and opening" : "Opening") : "Locked"}
     >
       <form className="card" onSubmit={submit}>
-        <span className="eyebrow">Unlock</span>
-        <h2>Enter your passphrase</h2>
+        <span className="eyebrow">Open your vault</span>
+        <h2>Type your main password</h2>
         {reason && LOCK_NOTICE[reason] && <p className="hint">{LOCK_NOTICE[reason]}</p>}
         {fromServer && (
           <p className="hint">
-            Nothing is stored in this browser, so your vault will be fetched from the server's encrypted copy. Your
-            passphrase is what opens it — the server cannot.
+            Your vault isn't on this device yet, so it will be downloaded from your locked online copy. Only your main
+            password can open it.
           </p>
         )}
         <label>
-          Master passphrase
+          Main password
           <input
             type="password"
             autoComplete="current-password"
@@ -112,21 +112,21 @@ export function UnlockScreen({
         {error && <p className="error">{error}</p>}
         {lockoutMs > 0 && (
           <p className="error">
-            Too many failed attempts. Try again in {Math.ceil(lockoutMs / 1000)}s. The wait does not shrink by
-            restarting or by changing the system clock.
+            Too many wrong tries. Please wait {Math.ceil(lockoutMs / 1000)} seconds, then try again. (Restarting
+            doesn't skip the wait — it protects you from someone guessing.)
           </p>
         )}
         {lockoutMs === 0 && failures > 0 && (
           <p className="hint warn">
-            {failures} failed attempt{failures === 1 ? "" : "s"} since the last unlock.
+            {failures} wrong {failures === 1 ? "try" : "tries"} since you last opened it. Check Caps Lock.
           </p>
         )}
         <div className="row">
           <button type="submit" className="primary big block" disabled={!pass || busy || lockoutMs > 0}>
-            {busy ? "Opening your vault…" : fromServer ? "Unlock from server" : "Unlock"}
+            {busy ? "Opening your vault…" : "Open my vault"}
           </button>
         </div>
-        <p className="hint">Opening takes a moment on purpose — it is what makes guessing your passphrase slow.</p>
+        <p className="hint">Opening takes a few seconds on purpose — that slowness stops anyone guessing your password.</p>
 
         <div className="divider" />
         {!wiping ? (
@@ -135,21 +135,20 @@ export function UnlockScreen({
                 the answer, and the destructive option below is not. */}
             <span className="eyebrow">Can't get in?</span>
             <button type="button" className="link" onClick={onRecover}>
-              I forgot my passphrase — use my 24-word recovery key
+              I forgot my password — use my 24 backup words
             </button>
             <button type="button" className="link" onClick={onRestore}>
-              I have a backup file — restore from it
+              I have a backup file — bring my vault back from it
             </button>
             <button type="button" className="link" onClick={() => setWiping(true)}>
-              I have neither — delete this local vault and start over
+              I have neither — delete this vault and start again
             </button>
           </div>
         ) : (
           <div className="danger-zone">
             <p>
-              <strong>This permanently deletes the vault stored in this browser.</strong> Without the passphrase, a
-              recovery key or a backup, its contents cannot be recovered by anyone. Type <code>{WIPE_PHRASE}</code> to
-              confirm.
+              <strong>This deletes the vault on this device for good.</strong> Without your main password, your backup
+              words or a backup file, nobody can get what was inside back. Type <code>{WIPE_PHRASE}</code> to confirm.
             </p>
             <input value={wipeText} onChange={(e) => setWipeText(e.target.value)} aria-label="Type DELETE to confirm" />
             <div className="row">

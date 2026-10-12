@@ -26,7 +26,8 @@ import {
   revokeSession,
 } from "./auth.js";
 import { config } from "./config.js";
-import { bumpCursor, many, one, query, tx } from "./db.js";
+import * as twoFactor from "./twofactor.js";
+import { bumpCursor, many, one, query, setRequestUser, tx } from "./db.js";
 import { accountBucket, consume, ipBucket } from "./ratelimit.js";
 
 const b64 = z.string().max(16 * 1024 * 1024).regex(/^[A-Za-z0-9+/=_-]*$/, "expected base64");
@@ -53,6 +54,9 @@ export async function registerRoutes(app) {
   app.addHook("preHandler", async (req) => {
     const token = req.cookies?.[config.session.cookieName];
     req.auth = token ? await resolveSession(token) : null;
+    // From here on, every query in this request runs as this account, and the
+    // database refuses rows of any other (row-level security, db/007).
+    if (req.auth) setRequestUser(req.auth.userId);
     req.ipPrefix = truncateIp(req.ip);
     req.uaClass = userAgentClass(req.headers["user-agent"]);
   });
@@ -208,11 +212,75 @@ export async function registerRoutes(app) {
       ipPrefix: req.ipPrefix,
       userAgentClass: req.uaClass,
     });
+    // With two-step sign-in on, the passphrase proof earns a short-lived
+    // ticket, not a session. Only a code from the authenticator app (or a
+    // recovery code) turns the ticket into a session.
+    if (await twoFactor.isEnabled(userId)) {
+      const ticket = await twoFactor.issueTicket(userId);
+      await audit(userId, null, "2fa.challenged", req.ipPrefix, req.uaClass);
+      return { twoFactorRequired: true, ticket };
+    }
     // A fresh session on every authentication: no fixation, no reuse.
     const { token } = await createSession(userId);
     setSessionCookie(reply, token);
     await audit(userId, null, "session.rotated", req.ipPrefix, req.uaClass);
     return { userId };
+  });
+
+  // ------------------------------------------------- two-step sign-in (2FA)
+
+  app.post("/v1/auth/2fa/verify", async (req, reply) => {
+    const body = z.object({ ticket: z.string().min(20).max(100), code: z.string().min(6).max(20) }).parse(req.body);
+    if (!(await consume(ipBucket("2fa", req.ipPrefix), 30, 30 / 300))) {
+      throw Object.assign(new Error("too many attempts"), { statusCode: 429 });
+    }
+    const r = await twoFactor.redeemTicket(body.ticket, body.code);
+    if (!r.ok) {
+      if (r.userId) await audit(r.userId, null, "2fa.failed", req.ipPrefix, req.uaClass);
+      // "expired" covers spent, timed-out and out-of-attempts tickets alike.
+      throw Object.assign(
+        new Error(r.reason === "expired" ? "sign-in expired — start again" : "that code doesn't match"),
+        { statusCode: r.reason === "expired" ? 410 : 401 },
+      );
+    }
+    const { token } = await createSession(r.userId);
+    setSessionCookie(reply, token);
+    await audit(r.userId, null, r.kind === "recovery" ? "2fa.recovery_code_used" : "2fa.passed", req.ipPrefix, req.uaClass);
+    await audit(r.userId, null, "session.rotated", req.ipPrefix, req.uaClass);
+    return { userId: r.userId, usedRecoveryCode: r.kind === "recovery" };
+  });
+
+  app.get("/v1/auth/2fa", async (req) => {
+    const { userId } = await requireAuth(req);
+    return twoFactor.status(userId);
+  });
+
+  app.post("/v1/auth/2fa/setup", async (req) => {
+    const { userId } = await requireAuth(req);
+    return twoFactor.beginSetup(userId);
+  });
+
+  app.post("/v1/auth/2fa/enable", async (req) => {
+    const { userId } = await requireAuth(req);
+    const { code } = z.object({ code: z.string().min(6).max(8) }).parse(req.body);
+    const recoveryCodes = await twoFactor.confirmSetup(userId, code);
+    await audit(userId, null, "2fa.enabled", req.ipPrefix, req.uaClass);
+    return { recoveryCodes };
+  });
+
+  app.post("/v1/auth/2fa/disable", async (req) => {
+    const { userId } = await requireAuth(req);
+    const { code } = z.object({ code: z.string().min(6).max(20) }).parse(req.body);
+    if (!(await consume(accountBucket("2fa-off", userId), 10, 10 / 300))) {
+      throw Object.assign(new Error("too many attempts"), { statusCode: 429 });
+    }
+    // Turning it off needs a current code: a stolen session alone cannot remove it.
+    if (!(await twoFactor.checkSecondFactor(userId, code))) {
+      throw Object.assign(new Error("that code doesn't match"), { statusCode: 401 });
+    }
+    await twoFactor.disable(userId);
+    await audit(userId, null, "2fa.disabled", req.ipPrefix, req.uaClass);
+    return { ok: true };
   });
 
   app.get("/v1/auth/session", async (req) => ({
