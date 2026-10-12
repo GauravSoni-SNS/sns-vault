@@ -29,7 +29,7 @@ x25519-dalek = { version = "=2.0.1", default-features = false, features = ["stat
 # expects the caller to have normalized, which `RecoveryKey::from_words` does.
 bip39 = { version = "=3.0.0", default-features = false, features = ["std", "zeroize"] }
 # Ed25519 for account identity keys (Part III 1b), and from L6 the signed manifest.
-ed25519-dalek = { version = "=2.1.1", default-features = false, features = ["std", "zeroize"] }
+ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["std", "zeroize"] }
 # BLAKE3 is the spec's hash for document bodies and the L6 Merkle manifest.
 blake3 = { version = "1", default-features = false }
 sha2 = { version = "=0.10.9", default-features = false }
