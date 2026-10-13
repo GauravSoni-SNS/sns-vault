@@ -457,8 +457,18 @@ describe("the server never holds plaintext (AT-01)", () => {
     // the HMAC key behind the decoy salt returned for unknown account labels
     // (accountkey.js). It is the server's own value, not derived from any user's
     // passphrase, and losing it costs nothing but the ability to tell real salts
-    // from decoys. Anything else matching this sweep is a defect.
-    const ALLOWED = new Set(["server_secrets.secret"]);
+    // from decoys.
+    //
+    // `account_two_factor.secret_enc` is the second reviewed exception: the
+    // authenticator-app secret for two-step *account* sign-in (twofactor.js,
+    // migration 008). A server must hold it to check codes — that is what
+    // server-side TOTP is. It is stored sealed with AES-256-GCM under
+    // SNS_TOTP_KEY (kept outside the database), bound to the user id, and it
+    // opens nothing in the vault: no vault key, passphrase or item is derived
+    // from it. Losing it costs the second sign-in step, which recovery codes cover.
+    //
+    // Anything else matching this sweep is a defect.
+    const ALLOWED = new Set(["server_secrets.secret", "account_two_factor.secret_enc"]);
     const { rows } = await query(
       `SELECT table_name, column_name FROM information_schema.columns
         WHERE table_schema = 'public'
@@ -472,9 +482,15 @@ describe("the server never holds plaintext (AT-01)", () => {
   it("holds no server secret beyond the one that was reviewed", async () => {
     // The allowance above is for one named entry. If another appears, it was not
     // reviewed, and the exception above must not silently cover it.
+    //
+    // `totp_wrap_dev` is reviewed too: outside production, when SNS_TOTP_KEY is
+    // not set, twofactor.js keeps a stand-in wrapping key here so development
+    // and tests work. Production refuses to start without SNS_TOTP_KEY
+    // (config.js), so this row is never used there. Whether it exists depends
+    // on which test file ran first, so it is allowed, not required.
     const { rows } = await query(`SELECT name FROM server_secrets ORDER BY name`);
     assert.deepEqual(
-      rows.map((r) => r.name),
+      rows.map((r) => r.name).filter((n) => n !== "totp_wrap_dev"),
       ["account_decoy_salt"],
     );
   });
