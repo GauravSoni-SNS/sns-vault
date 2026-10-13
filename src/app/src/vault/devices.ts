@@ -298,6 +298,47 @@ export async function enrolApprove(v: VaultHandle, id: string): Promise<void> {
   approving = null;
 }
 
+// ============================================ "NEW DEVICE ADDED" (2026-10-13)
+//
+// A device that signs in with the account name and main password adds itself to
+// the roster on first contact (core/src/manifest.rs, `first_contact`) — owner
+// decision: one simple sign-in everywhere. It is never silent: when this device
+// sees a device appear in a verified roster that was not in the previous one, it
+// says so ("New device added … not you? Remove it"), on the screen of the person
+// who can act on it.
+
+export interface AutoAdded {
+  name: string;
+  platform: string;
+  at: number;
+}
+
+let newlySeen: AutoAdded[] = [];
+
+/** Devices that joined since this device last looked, newest first. */
+export function recentAutoAdded(): AutoAdded[] {
+  return newlySeen;
+}
+
+export function dismissAutoAdded(): void {
+  newlySeen = [];
+}
+
+/**
+ * Compare the roster before and after a verified sync. Nothing is reported on
+ * this device's first sync (there is no "before" to compare with), nor for
+ * this device itself.
+ */
+export function noteNewDevices(before: integrity.DeviceRecord[] | null, after: integrity.DeviceRecord[] | null, mePub: string): void {
+  if (!before || !after) return;
+  const known = new Set(before.map((d) => d.pubkey));
+  for (const d of after) {
+    if (known.has(d.pubkey) || d.pubkey === mePub || d.revokedAt > 0) continue;
+    if ((d.role ?? integrity.ROLE_DEVICE) !== integrity.ROLE_DEVICE) continue;
+    newlySeen = [{ name: "", platform: d.platform, at: d.approvedAt || Date.now() }, ...newlySeen].slice(0, 5);
+  }
+}
+
 export async function enrolReject(id: string): Promise<void> {
   try {
     await endpoints.enrolComplete(id, "rejected");

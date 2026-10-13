@@ -87,6 +87,21 @@ impl VaultHandle {
         r.map(|inner| VaultHandle { inner }).map_err(js_err)
     }
 
+    /// Reopen after a page refresh from this tab's resume blob (`Session::resume`).
+    pub fn resume(tab_key: &mut [u8], sealed: &[u8], header: &[u8]) -> Result<VaultHandle, JsError> {
+        let r = Session::resume(tab_key, sealed, header);
+        tab_key.zeroize();
+        r.map(|inner| VaultHandle { inner }).map_err(js_err)
+    }
+
+    /// Seal the vault key for one tab's resume (`Session::seal_resume`). The tab key is zeroized.
+    #[wasm_bindgen(js_name = sealResume)]
+    pub fn seal_resume(&self, tab_key: &mut [u8]) -> Result<Vec<u8>, JsError> {
+        let r = self.inner.seal_resume(tab_key);
+        tab_key.zeroize();
+        r.map_err(js_err)
+    }
+
     pub fn header(&self) -> Vec<u8> {
         self.inner.header_bytes()
     }

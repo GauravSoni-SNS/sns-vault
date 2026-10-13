@@ -37,12 +37,14 @@ export function saveLockPolicy(p: LockPolicy): void {
 }
 
 /**
- * There is no "never lock" option, and the maximum is an hour. An auto-lock the
- * user can switch off is an auto-lock that protects nobody.
+ * 0 means "never lock by itself" — a choice the person makes knowingly
+ * (owner decision 2026-10-13: long default, Never available, with the risk
+ * stated beside it). Otherwise at most 8 hours. The vault still locks when the
+ * browser closes and when the Lock button is pressed.
  */
 function clamp(v: unknown, fallback: number): number {
   if (typeof v !== "number" || !Number.isFinite(v) || v < 0) return fallback;
-  return Math.min(v, 60 * 60_000);
+  return Math.min(v, 8 * 60 * 60_000);
 }
 
 export function loadClipboardTtlMs(): number {

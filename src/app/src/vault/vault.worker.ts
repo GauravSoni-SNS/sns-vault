@@ -111,8 +111,22 @@ function requireVault(): VaultHandle {
   return vault;
 }
 
+/**
+ * Who this worker talks to. On the website it is a dedicated worker owned by
+ * one page. In the browser extension it is a SharedWorker: the vault tab, the
+ * hidden background page that keeps it alive, and any page reopened after a
+ * refresh all connect to the same open vault — which is why a refresh does not
+ * lock it there. Replies go to the port that asked; events go to every port.
+ */
+interface Port {
+  postMessage(message: unknown): void;
+}
+const sharedPorts = new Set<Port>();
+const isShared = typeof (self as unknown as { onconnect?: unknown }).onconnect !== "undefined";
+
 function emit(event: Event): void {
-  self.postMessage(event);
+  if (isShared) for (const port of sharedPorts) port.postMessage(event);
+  else self.postMessage(event);
 }
 
 /** Zeroize and drop the session. Safe to call when already locked. */
@@ -131,6 +145,10 @@ function lock(reason: LockReason | null): void {
   methods.reset();
   linkedThisSession = false;
   freshlyCreated = false;
+  // A real lock (button, timer, hidden tab) ends the tab's ability to reopen
+  // without the passphrase. The page going away ("shutdown") is a refresh or a
+  // closed tab: the blob stays, and only the tab that holds its key can use it.
+  if (reason !== "shutdown") void integrity.forgetResume();
   if (v && reason) emit({ event: "locked", reason });
 }
 
@@ -169,6 +187,50 @@ async function ensureLinked(): Promise<void> {
     linkedThisSession = true;
   } catch {
     /* the sync that follows reports why */
+  }
+}
+
+// ------------------------------------------------- one vault, one online copy
+//
+// A vault on this device belongs to exactly one online copy (one account name).
+// Without this, signing in under a new name gave the same vault a second, empty
+// online copy — and the integrity check rightly saw the empty copy as the old
+// one rolled back (V3), stopping sync with a tampering alarm (found 2026-10-13).
+// The name is remembered on this device, sealed under the vault's guard key.
+
+const ACCOUNT_NAME_SETTING = "account.name";
+
+async function rememberedAccountName(): Promise<string | null> {
+  if (!vault) return null;
+  const sealed = await integrity.localSetting(ACCOUNT_NAME_SETTING);
+  if (!sealed) return null;
+  try {
+    return new TextDecoder().decode(vault.openLocalSetting(ACCOUNT_NAME_SETTING, sealed));
+  } catch {
+    return null;
+  }
+}
+
+async function rememberAccountName(label: string): Promise<void> {
+  if (!vault) return;
+  await integrity.setLocalSetting(ACCOUNT_NAME_SETTING, vault.sealLocalSetting(ACCOUNT_NAME_SETTING, new TextEncoder().encode(label)));
+}
+
+/** Refuse to give this vault a second online copy under another name. */
+async function guardAccountName(label: string, purpose: "register" | "sign-in"): Promise<void> {
+  if (!vault) return;
+  const known = await rememberedAccountName();
+  if (known !== null && known !== label) {
+    throw new Error(
+      `This vault's online copy is under the name "${known}". Sign in with that name — a vault can have only one online copy.`,
+    );
+  }
+  // Older vaults did not remember the name. If one has already accepted an
+  // online copy, a brand-new account would be a second copy: refuse it.
+  if (known === null && purpose === "register" && (await integrity.getHead()) !== null) {
+    throw new Error(
+      "This vault already has an online copy under another name. Sign in with that name instead of making a new one.",
+    );
   }
 }
 
@@ -396,8 +458,13 @@ async function runSync(v: VaultHandle): Promise<sync.SyncResult> {
     // A device still holding the retired key must not push: its copies would be
     // accepted as newer and be unreadable everywhere else. Checked every time,
     // because the rotation can happen on another device while this one is open.
-    const remote = await sync.remoteHeader().catch(() => null);
-    if (remote && remote.keyGeneration > v.keyGeneration()) throw new Error(ROTATED_ELSEWHERE);
+    // The generation only: the header itself is fetched just when it is needed.
+    const remoteGen = await sync.remoteGeneration().catch(() => null);
+    if (remoteGen !== null && remoteGen > v.keyGeneration()) throw new Error(ROTATED_ELSEWHERE);
+
+    // Who was on the device list before this sync, to notice a device that
+    // joins (it adds itself on first contact) and say so (devices.ts).
+    const rosterBefore = (await integrity.getHead())?.devices ?? null;
 
     const result = await sync.syncOnce({
       integrity: await integrityOps(v),
@@ -455,6 +522,10 @@ async function runSync(v: VaultHandle): Promise<sync.SyncResult> {
         return { revision: found.revision, chunkCount: chunkCountOf(id) };
       },
     });
+    devices.noteNewDevices(rosterBefore, (await integrity.getHead())?.devices ?? null, (await devices.myDevice()).handle.signPublic());
+    // Something arrived from another device: tell every open page to read its
+    // lists again (they were showing what was there before — found 2026-10-13).
+    if (result.pulled.records + result.pulled.files > 0) emit({ event: "changed" });
     lastSyncAt = Date.now();
     lastSyncError =
       result.rejected.length > 0
@@ -496,7 +567,7 @@ const b64 = {
  * the copy of the passphrase that will open the vault once the code is right —
  * zeroed the moment it is used, abandoned, or replaced.
  */
-let pendingSecondStep: { ticket: string; at: number; forVault: Uint8Array | null } | null = null;
+let pendingSecondStep: { ticket: string; at: number; forVault: Uint8Array | null; label: string } | null = null;
 const SECOND_STEP_TTL_MS = 5 * 60_000;
 
 function dropSecondStep(): void {
@@ -572,7 +643,7 @@ async function accountCeremony(
       if (out.twoFactorRequired && out.ticket) {
         // Passphrase step passed; no session yet. Keep the ticket (worker
         // memory only, 5 minutes) for the code the person types next.
-        pendingSecondStep = { ticket: out.ticket, at: Date.now(), forVault: null };
+        pendingSecondStep = { ticket: out.ticket, at: Date.now(), forVault: null, label };
         throw new Error(TWO_FACTOR_REQUIRED);
       }
     }
@@ -702,7 +773,9 @@ const handlers: { [M in Method]: Handler<M> } = {
     let remoteAvailable = false;
     if (!localHeader) {
       try {
-        remoteAvailable = (await sync.remoteHeader()) !== null;
+        // Existence only. The locked screen asks for status every second; fetching
+        // the whole header here used up its download limit in seconds (2026-10-13).
+        remoteAvailable = (await sync.remoteGeneration()) !== null;
       } catch {
         remoteAvailable = false;
       }
@@ -765,6 +838,33 @@ const handlers: { [M in Method]: Handler<M> } = {
     };
   },
 
+  /**
+   * The new-flow sign-up (2026-10-13): one email, one main password, and the
+   * vault is online from the start. The account is registered FIRST, so an
+   * email that is already taken, or a server that cannot be reached, leaves
+   * nothing half-made on this device; only then is the vault created here.
+   * The passphrase is used twice (account key, vault key), so it is copied once
+   * inside the worker and both copies are zeroized by the core.
+   */
+  async signUp({ email, passphrase, profile }) {
+    if (await store.getHeader()) {
+      passphrase.fill(0);
+      throw new Error("a vault already exists in this browser");
+    }
+    const forVault = passphrase.slice();
+    let label: string;
+    try {
+      ({ label } = await accountCeremony("key_register", email, passphrase));
+    } catch (e) {
+      forVault.fill(0);
+      throw e;
+    }
+    const info = await handlers.create({ passphrase: forVault, profile });
+    await rememberAccountName(label);
+    await startSyncingAfterSignIn();
+    return info;
+  },
+
   async unlock({ passphrase }) {
     // Prefer the local copy; fall back to the server's when there is none.
     let header = await store.getHeader();
@@ -824,7 +924,9 @@ const handlers: { [M in Method]: Handler<M> } = {
     // newer generation of this same vault is ever adopted.
     let adopted = false;
     if (!fromServer) {
-      const remote = await sync.remoteHeader().catch(() => null);
+      // Ask for the generation first; download the header only if it is newer.
+      const remoteGen = await sync.remoteGeneration().catch(() => null);
+      const remote = remoteGen !== null && remoteGen > v.keyGeneration() ? await sync.remoteHeader().catch(() => null) : null;
       if (remote && remote.keyGeneration > v.keyGeneration()) {
         try {
           const next = VaultHandle.unlock(spare, remote.header);
@@ -896,6 +998,47 @@ const handlers: { [M in Method]: Handler<M> } = {
 
   lock({ reason }) {
     lock(reason ?? "manual");
+  },
+
+  /**
+   * Website only: let this tab reopen the vault after a refresh (owner decision
+   * 2026-10-13). The vault key is sealed under the tab's key (core:
+   * seal_resume) and kept beside the vault; the tab key itself stays in the
+   * tab's sessionStorage, so closing the tab ends it.
+   */
+  async armResume({ tabKey }) {
+    const v = requireVault();
+    try {
+      await integrity.setResume(Array.from(v.sealResume(tabKey)));
+    } finally {
+      tabKey.fill(0);
+    }
+  },
+
+  /** Reopen after a refresh with this tab's key. Null when there is nothing to reopen. */
+  async resumeTab({ tabKey }) {
+    if (vault) {
+      tabKey.fill(0);
+      return handlers.resume(undefined as never);
+    }
+    const blob = await integrity.getResume();
+    const header = await store.getHeader();
+    if (!blob || !header) {
+      tabKey.fill(0);
+      return null;
+    }
+    let v: VaultHandle;
+    try {
+      v = VaultHandle.resume(tabKey, Uint8Array.from(blob), header); // zeroizes tabKey
+    } catch {
+      // Another tab's key, a rotated vault, a damaged blob: not reopenable. Ask for the passphrase.
+      await integrity.forgetResume();
+      return null;
+    }
+    vault = v;
+    startTicker();
+    await persistHeaderIfChanged(v);
+    return loadAll(v);
   },
 
   touch() {
@@ -1541,7 +1684,12 @@ const handlers: { [M in Method]: Handler<M> } = {
     } catch {
       /* not signed in */
     }
-    return { guardianRequests: 0, deviceEnrolments };
+    return { guardianRequests: 0, deviceEnrolments, newDevices: devices.recentAutoAdded() };
+  },
+
+  /** The person has seen the "New device added" notice. */
+  dismissNewDevices() {
+    devices.dismissAutoAdded();
   },
 
   async recoveryState() {
@@ -1657,8 +1805,10 @@ const handlers: { [M in Method]: Handler<M> } = {
     if (p.forVault) {
       // "Sign in and open": the account is signed in; now open the vault.
       const opened = await handlers.unlock({ passphrase: p.forVault });
+      await rememberAccountName(p.label);
       return { usedRecoveryCode: out.usedRecoveryCode, opened };
     }
+    await rememberAccountName(p.label);
     await startSyncingAfterSignIn();
     return { usedRecoveryCode: out.usedRecoveryCode, opened: null };
   },
@@ -1686,13 +1836,17 @@ const handlers: { [M in Method]: Handler<M> } = {
   },
 
   async accountRegister({ label, passphrase }) {
+    await guardAccountName(label, "register");
     const out = await accountCeremony("key_register", label, passphrase);
+    await rememberAccountName(label);
     await startSyncingAfterSignIn();
     return out;
   },
 
   async accountSignIn({ label, passphrase }) {
+    await guardAccountName(label, "sign-in");
     const out = await accountCeremony("key_login", label, passphrase);
+    await rememberAccountName(label);
     await startSyncingAfterSignIn();
     return out;
   },
@@ -1711,8 +1865,9 @@ const handlers: { [M in Method]: Handler<M> } = {
       throw new Error("this browser already holds a vault — unlock it instead");
     }
     const forVault = passphrase.slice();
+    let signedIn: { label: string };
     try {
-      await accountCeremony("key_login", label, passphrase);
+      signedIn = await accountCeremony("key_login", label, passphrase);
     } catch (e) {
       if (e instanceof Error && e.message === TWO_FACTOR_REQUIRED && pendingSecondStep) {
         // Opening waits for the code; the vault copy waits with it.
@@ -1722,11 +1877,54 @@ const handlers: { [M in Method]: Handler<M> } = {
       }
       throw e;
     }
-    return handlers.unlock({ passphrase: forVault });
+    const opened = await handlers.unlock({ passphrase: forVault });
+    await rememberAccountName(signedIn.label);
+    return opened;
   },
 
   async signOut() {
     await endpoints.logout();
+  },
+
+  /**
+   * The vault is already open: in the browser extension it keeps running in the
+   * background while its tab is refreshed or reopened. Describe it again so the
+   * page can show it without asking for the main password a second time.
+   * Null when it is locked.
+   */
+  resume() {
+    if (!vault) return null;
+    const v = vault;
+    return {
+      count: v.count(),
+      fileCount: v.fileCount(),
+      kdfMemoryMib: v.kdfMemoryMib(),
+      failed: [],
+      filesFailed: [],
+      keyPagesLocked: v.keyPagesLocked(),
+    };
+  },
+
+  /**
+   * Leave the old online copy behind and start a new one (the person forgot its
+   * name, or it can no longer be opened). Needs the main password. Everything on
+   * this device stays; every item is marked to be sent to the new online copy.
+   */
+  async startNewOnlineCopy({ passphrase }) {
+    const v = requireVault();
+    if (!v.verifyPassphrase(passphrase)) throw new Error("That's not your main password. Check Caps Lock and try again.");
+    try {
+      await endpoints.logout();
+    } catch {
+      /* not signed in, or offline: nothing to sign out of */
+    }
+    await integrity.forgetOnlineCopy();
+    await integrity.setLocalSetting(ACCOUNT_NAME_SETTING, null);
+    await sync.resetCursor();
+    for (const [id] of await store.allRecords()) await sync.markDirty("record", id);
+    for (const f of v.searchFiles("") as Array<{ id: string }>) await sync.markDirty("file", f.id);
+    integrityFault = null;
+    linkedThisSession = false;
   },
 
   async syncLink() {
@@ -1803,8 +2001,8 @@ const ACTIVITY: ReadonlySet<Method> = new Set<Method>([
   "syncNow",
 ]);
 
-self.onmessage = async (ev: MessageEvent<Request>) => {
-  const { rid, method, params } = ev.data;
+async function handle(request: Request, send: (r: Response) => void): Promise<void> {
+  const { rid, method, params } = request;
   let reply: Response;
   try {
     await boot();
@@ -1822,5 +2020,16 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
     else error = String(e);
     reply = { rid, ok: false, error };
   }
-  self.postMessage(reply);
-};
+  send(reply);
+}
+
+if (isShared) {
+  (self as unknown as { onconnect: (e: MessageEvent) => void }).onconnect = (e) => {
+    const port = e.ports[0]!;
+    sharedPorts.add(port);
+    port.onmessage = (ev: MessageEvent<Request>) => void handle(ev.data, (r) => port.postMessage(r));
+    port.start();
+  };
+} else {
+  self.onmessage = (ev: MessageEvent<Request>) => void handle(ev.data, (r) => self.postMessage(r));
+}

@@ -45,13 +45,48 @@ function render(v: FillView | null) {
       note.textContent = "Confirm it's you in your vault (it just opened), then tap this field again.";
       actions.hidden = false;
       break;
-    case "lookalike":
-      note.className = "note warn";
-      note.textContent = `Careful: ${v.site} is not ${v.imitates}. It may be a fake site trying to get your password. Nothing was filled.`;
+    case "lookalike": {
+      const box = document.createElement("li");
+      box.className = "warn-box";
+      const head = document.createElement("strong");
+      head.textContent = "⚠ This may be a fake site";
+      const body = document.createElement("span");
+      body.textContent = `${v.site} is not ${v.imitates}, where your login is saved. Nothing was filled.`;
+      const ok = document.createElement("button");
+      ok.type = "button";
+      ok.textContent = "Close";
+      ok.addEventListener("click", () => void send({ t: "fill:close" }));
+      box.append(head, body, ok);
+      list.appendChild(box);
       break;
+    }
     case "error":
       note.textContent = v.message;
       break;
+    case "suggest": {
+      note.textContent = `Use a strong password for ${v.site}?`;
+      const li = document.createElement("li");
+      const pw = document.createElement("code");
+      pw.className = "made";
+      pw.textContent = v.password;
+      const why = document.createElement("small");
+      why.textContent = "Made on this device. You'll be asked to save it after you sign up.";
+      const row = document.createElement("div");
+      row.className = "actions";
+      const use = document.createElement("button");
+      use.type = "button";
+      use.className = "primary";
+      use.textContent = "Use it";
+      use.addEventListener("click", () => void send({ t: "gen:use" }));
+      const no = document.createElement("button");
+      no.type = "button";
+      no.textContent = "No thanks";
+      no.addEventListener("click", () => void send({ t: "fill:close" }));
+      row.append(use, no);
+      li.append(pw, why, row);
+      list.appendChild(li);
+      break;
+    }
   }
 }
 

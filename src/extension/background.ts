@@ -9,11 +9,14 @@
 // Vault app running in an extension tab, exactly as on the web.
 
 import { neverKey, siteOf } from "../app/src/vault/logins";
+import { lengthFor, strongPassword } from "../app/src/vault/strongPassword";
 import {
   type Answer,
   type Captured,
   type FillToBackground,
   type FillView,
+  MADE_TTL_MS,
+  type Made,
   PENDING_TTL_MS,
   type Pending,
   type PromptView,
@@ -79,10 +82,41 @@ async function addNever(url: string) {
   if (!list.includes(k)) await chrome.storage.local.set({ never: [...list, k] });
 }
 
-// ------------------------------------------------------------ talking to the vault page
+// ------------------------------------------------------------ the vault's background page
 
-/** Ask the vault page. No vault tab open counts the same as locked. */
+const KEEPALIVE_PAGE = "vault/keepalive.html";
+let keepaliveReady: Promise<void> | null = null;
+
+/**
+ * The hidden page that keeps the shared vault worker running (app/keepalive.html):
+ * the open vault survives its tab being refreshed or closed, and save/fill
+ * questions are answered even with no vault tab open. Created once, on demand.
+ */
+function ensureKeepalive(): Promise<void> {
+  keepaliveReady ??= (async () => {
+    const url = chrome.runtime.getURL(KEEPALIVE_PAGE);
+    const open = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"], documentUrls: [url] }).catch(() => []);
+    if (open.length > 0) return;
+    await chrome.offscreen
+      .createDocument({
+        url: KEEPALIVE_PAGE,
+        reasons: ["WORKERS"],
+        justification: "Keeps your open SNS Vault running while its tab is refreshed or closed.",
+      })
+      .catch(() => undefined); // already open (a race with another call)
+  })().finally(() => {
+    keepaliveReady = null;
+  });
+  return keepaliveReady;
+}
+
+void ensureKeepalive();
+
+// ------------------------------------------------------------ talking to the vault
+
+/** Ask the vault (through its background page). A locked or unopened vault counts as locked. */
 async function askVault(m: ToVault): Promise<VaultReply> {
+  await ensureKeepalive();
   try {
     const r = await chrome.runtime.sendMessage<VaultReply | undefined>(m);
     return r ?? { ok: false, locked: true };
@@ -136,6 +170,58 @@ async function save(p: Pending): Promise<VaultReply> {
   return askVault({ t: "vault:save", url: p.login.url, username: p.login.username, password: p.login.password, updateId });
 }
 
+// ------------------------------------------------------------ strong passwords for sign-up forms
+
+const madeKey = (tabId: number) => `made:${tabId}`;
+
+async function getMade(tabId: number): Promise<Made | null> {
+  const m = (await chrome.storage.session.get(madeKey(tabId)))[madeKey(tabId)] as Made | undefined;
+  if (!m) return null;
+  if (Date.now() - m.at > MADE_TTL_MS) {
+    await chrome.storage.session.remove(madeKey(tabId));
+    return null;
+  }
+  return m;
+}
+
+async function allMade(): Promise<Made[]> {
+  const all = await chrome.storage.session.get(null);
+  return Object.entries(all)
+    .filter(([k, v]) => k.startsWith("made:") && Date.now() - (v as Made).at <= MADE_TTL_MS)
+    .map(([, v]) => v as Made);
+}
+
+/** Offer a strong password under a new-password field. It is kept until saved, at most 30 minutes. */
+async function onGenFocus(tabId: number, url: string, maxLength: number) {
+  const site = siteOf(url)?.site;
+  if (!site) return;
+  const existing = await getMade(tabId);
+  const password = existing && existing.url === url ? existing.password : strongPassword(lengthFor(maxLength));
+  await chrome.storage.session.set({ [madeKey(tabId)]: { tabId, url, password, at: existing?.at ?? Date.now() } satisfies Made });
+  await putFill(tabId, url, { kind: "suggest", site, password });
+  await showFill(tabId);
+}
+
+async function onGenUse(tabId: number) {
+  const m = await getMade(tabId);
+  if (!m) return;
+  await hideFill(tabId);
+  await chrome.tabs.sendMessage(tabId, { t: "gen:apply", password: m.password }).catch(() => undefined);
+}
+
+/** A made password the person forgot to save: save it now (opening the vault if needed). */
+async function saveMade(tabId: number) {
+  const m = await getMade(tabId);
+  if (!m) return;
+  await putPending({ tabId, login: { url: m.url, username: "", password: m.password, signup: true }, decision: null, answer: "save", at: Date.now() });
+  await openVault();
+}
+
+async function forgetMade(tabId: number, password: string) {
+  const m = await getMade(tabId);
+  if (m && m.password === password) await chrome.storage.session.remove(madeKey(tabId));
+}
+
 async function onAnswer(tabId: number, answer: Answer) {
   const p = await getPending(tabId);
   if (!p) return hide(tabId);
@@ -153,6 +239,7 @@ async function onAnswer(tabId: number, answer: Answer) {
     const r = await save(p);
     if (r.ok) {
       await putPending({ ...p, result: { kind: "saved" }, at: Date.now() });
+      await forgetMade(tabId, p.login.password);
       return;
     }
     if (!r.locked) {
@@ -232,6 +319,16 @@ chrome.runtime.onMessage.addListener((m: ToBackground | FillToBackground, sender
       case "fill:close":
         if (tabId !== undefined) await hideFill(tabId);
         return undefined;
+      case "gen:focus":
+        if (tabId !== undefined && !fromExtension && sender.tab?.url) await onGenFocus(tabId, sender.tab.url, m.maxLength);
+        return undefined;
+      case "gen:use":
+        // Only the suggestion card (an extension frame) may put the password in.
+        if (tabId !== undefined && fromExtension) await onGenUse(tabId);
+        return undefined;
+      case "popup:save-made":
+        if (fromExtension) await saveMade(m.tabId);
+        return undefined;
       case "captured":
         // Only a content script in a real tab may report a login.
         if (tabId !== undefined && !fromExtension) await onCaptured(tabId, m.login);
@@ -256,14 +353,18 @@ chrome.runtime.onMessage.addListener((m: ToBackground | FillToBackground, sender
         if (!fromExtension) return undefined;
         const p = await getPending(m.tabId);
         if (p) await putPending({ ...p, answer: undefined, result: m.ok ? { kind: "saved" } : { kind: "error", message: "Couldn't save it." }, at: Date.now() });
+        if (p && m.ok) await forgetMade(m.tabId, p.login.password);
         await show(m.tabId);
         return undefined;
       }
       case "popup:open-vault":
         await openVault();
         return undefined;
-      case "popup:status":
-        return { waiting: (await allPending()).length };
+      case "popup:status": {
+        // Made passwords that were never saved, newest first — sites only, never the passwords.
+        const made = (await allMade()).sort((a, b) => b.at - a.at).map((x) => ({ tabId: x.tabId, site: siteOf(x.url)?.site ?? "" }));
+        return { waiting: (await allPending()).length, made };
+      }
     }
   })().then(reply, () => reply(undefined));
   return true;
@@ -272,4 +373,5 @@ chrome.runtime.onMessage.addListener((m: ToBackground | FillToBackground, sender
 chrome.tabs.onRemoved.addListener((tabId) => {
   void dropPending(tabId);
   void chrome.storage.session.remove(fillKey(tabId));
+  // A made password is kept after its tab closes (until saved or 30 minutes), so it can still be saved from the toolbar.
 });

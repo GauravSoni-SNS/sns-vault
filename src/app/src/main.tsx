@@ -2,14 +2,14 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./styles.css";
-import { inExtension, startExtensionBridge } from "./vault/extension-bridge";
+import { inExtension } from "./vault/extension-bridge";
 import { applyTheme, loadTheme } from "./vault/settings";
 
 // Before the first render, so a pinned theme never flashes the other one.
 applyTheme(loadTheme());
 
-// Inside the browser extension: answer its "save this login?" questions.
-startExtensionBridge();
+// In the browser extension, its "save this login?" questions are answered by
+// the hidden background page (keepalive.ts), not by this tab.
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root");

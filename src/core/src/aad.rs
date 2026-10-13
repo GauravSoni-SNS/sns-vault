@@ -39,10 +39,14 @@ pub enum ContextTag {
     /// it is you (a passkey's public key, an authenticator secret). Bound to its
     /// label so one setting can never be presented as another.
     LocalSetting = 0x0E,
+    /// The VEK sealed under a random key held by one browser tab, so that tab can
+    /// reopen the vault after a refresh without the passphrase (owner decision
+    /// 2026-10-13). Bound to the vault and its key generation.
+    SessionResume = 0x0F,
 }
 
 impl ContextTag {
-    pub const ALL: [ContextTag; 14] = [
+    pub const ALL: [ContextTag; 15] = [
         Self::Record,
         Self::WrappedVek,
         Self::FileChunk,
@@ -57,6 +61,7 @@ impl ContextTag {
         Self::VaultSecrets,
         Self::DeviceName,
         Self::LocalSetting,
+        Self::SessionResume,
     ];
 
     /// Fixed width of `context_extra` for this tag.
@@ -164,6 +169,14 @@ pub fn local_setting(vault_id: &[u8; 16], label: &str) -> Vec<u8> {
     let mut object_id = [0u8; 16];
     object_id.copy_from_slice(&digest.as_bytes()[..16]);
     build(ContextTag::LocalSetting, vault_id, &object_id, 0, 0, &[])
+}
+
+/// `0x0F` — the VEK sealed under one browser tab's resume key. A different tag
+/// from both other VEK wrappings, so a resume blob can never be presented as a
+/// passphrase or recovery wrapping, and the key generation is bound so a blob
+/// from before a rotation does not open the rotated vault.
+pub fn session_resume(vault_id: &[u8; 16], key_generation: u16) -> Vec<u8> {
+    build(ContextTag::SessionResume, vault_id, vault_id, u64::from(key_generation), key_generation, &[])
 }
 
 /// `0x07` — the VEK wrapped under a recovery key.

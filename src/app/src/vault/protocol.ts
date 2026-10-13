@@ -171,14 +171,28 @@ export function foldLabel(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
-/** An account name is 3-64 characters of a deliberately narrow alphabet. */
+/**
+ * The sign-in name is an email address (since 2026-10-13). Accounts made before
+ * that used a short name of a narrow alphabet; signing in with one still works.
+ * 64 characters at most — the core signs the name with a one-byte length.
+ */
+export const EMAIL_PATTERN = /^[a-z0-9][a-z0-9._%+-]*@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 export const ACCOUNT_LABEL_PATTERN = /^[a-z0-9][a-z0-9._-]{2,63}$/;
 
+/** For signing up: an email address only. */
+export function emailError(raw: string): string | null {
+  const label = foldLabel(raw);
+  if (!label) return "Type your email address.";
+  if (label.length > 64 || !EMAIL_PATTERN.test(label)) return "That doesn't look like an email address.";
+  return null;
+}
+
+/** For signing in: an email address, or an account name from before emails. */
 export function accountLabelError(raw: string): string | null {
   const label = foldLabel(raw);
-  if (!label) return "Choose an account name.";
-  if (!ACCOUNT_LABEL_PATTERN.test(label)) {
-    return "3-64 characters: letters, digits, dot, dash or underscore.";
+  if (!label) return "Type your email address.";
+  if (label.length > 64 || !(EMAIL_PATTERN.test(label) || ACCOUNT_LABEL_PATTERN.test(label))) {
+    return "That doesn't look like an email address.";
   }
   return null;
 }
@@ -199,13 +213,16 @@ export interface LockPolicy {
   warnMs: number;
 }
 
+// Owner decision 2026-10-13: lock after 4 hours of no use by default, and do not
+// lock just because another tab is in front. "Never" (0) is offered as a choice.
 export const LOCK_POLICY_DEFAULT: LockPolicy = {
-  idleMs: 5 * 60_000,
-  hiddenMs: 2 * 60_000,
-  warnMs: 30_000,
+  idleMs: 4 * 60 * 60_000,
+  hiddenMs: 0,
+  warnMs: 60_000,
 };
 
-export const IDLE_CHOICES_MS = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000] as const;
+/** 0 = never lock by itself (still locks when the browser closes or Lock is pressed). */
+export const IDLE_CHOICES_MS = [5 * 60_000, 15 * 60_000, 60 * 60_000, 4 * 60 * 60_000, 8 * 60 * 60_000, 0] as const;
 
 export interface UnlockInfo {
   count: number;
@@ -348,6 +365,16 @@ export interface Api {
    */
   guardedReveal: [{ id: string; mode: "open" | "unguard" }, { password: string; notes: string }];
   guardianSummary: [void, { guardians: number; guarded: number; needingRecoveryRewrap: number }];
+  /** Website: seal the vault for this tab, so a refresh can reopen it. */
+  armResume: [{ tabKey: Uint8Array }, void];
+  /** Website: reopen after a refresh with this tab's key; null when there is nothing to reopen. */
+  resumeTab: [{ tabKey: Uint8Array }, UnlockInfo | null];
+  /** The open vault, described again for a page that reconnected (extension); null when locked. */
+  resume: [void, UnlockInfo | null];
+  /** New flow: register the email, then create the vault here, online from the start. */
+  signUp: [{ email: string; passphrase: Uint8Array; profile: KdfProfile }, UnlockInfo];
+  /** Forget the old online copy so a new one can be made; needs the main password. */
+  startNewOnlineCopy: [{ passphrase: Uint8Array }, void];
   /** After a sign-in on a website: save, update, or say nothing (logins.ts). */
   loginDecide: [{ url: string; username: string; password: string }, SaveDecision];
   /** Save a login caught on a website; with updateId, give that item the new password. */
@@ -419,7 +446,16 @@ export interface Api {
   authenticatorConfirm: [{ code: string }, { ok: true }];
   presenceMethodRemove: [{ kind: "biometric" | "authenticator" }, void];
   exportPlaintext: [{ passphrase: Uint8Array; phrase: string }, { json: string; count: number; guarded: number }];
-  attentionState: [void, { guardianRequests: number; deviceEnrolments: number }];
+  attentionState: [
+    void,
+    {
+      guardianRequests: number;
+      deviceEnrolments: number;
+      /** Devices this device added automatically — shown as "New device added". */
+      newDevices: Array<{ name: string; platform: string; at: number }>;
+    },
+  ];
+  dismissNewDevices: [void, void];
 
   /** Check a recovery key against the server's copy of the vault. */
   recoverCheck: [{ words: string }, { ok: true }];
@@ -454,7 +490,9 @@ export type Event =
   | { event: "locked"; reason: LockReason }
   | { event: "lockWarning"; msRemaining: number }
   /** Progress of a guarded reveal. Carries the digits to show — never a secret. */
-  | { event: "revealStatus"; status: RevealStatus };
+  | { event: "revealStatus"; status: RevealStatus }
+  /** A sync brought in changes from another device: lists on screen should be read again. */
+  | { event: "changed" };
 
 export function isEvent(m: Response | Event): m is Event {
   return "event" in m;

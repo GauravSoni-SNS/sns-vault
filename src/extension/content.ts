@@ -8,9 +8,15 @@
 //      extension page inside a frame, in a closed shadow root, so the web page
 //      can neither read the question nor fake it.
 
-import type { Captured, FillToContent, ToBackground, ToContent } from "./messages";
+import type { Captured, FillToBackground, FillToContent, ToBackground, ToContent } from "./messages";
 
 const send = (m: ToBackground) => chrome.runtime.sendMessage(m).catch(() => undefined);
+
+/**
+ * The SNS Vault website itself (it carries <meta name="sns-vault" content="app">):
+ * its forms hold the main password, so nothing here is ever caught, filled or offered.
+ */
+const isVaultPage = () => document.querySelector('meta[name="sns-vault"][content="app"]') !== null;
 
 // ------------------------------------------------------------ catching a login
 
@@ -40,6 +46,7 @@ function usernameFor(password: HTMLInputElement, root: ParentNode): string {
 let lastSent = "";
 
 function capture(root: ParentNode) {
+  if (isVaultPage()) return;
   const pw = passwordFields(root);
   if (pw.length === 0) return;
   // On a sign-up or change-password form the last field holds the new password.
@@ -83,7 +90,7 @@ document.addEventListener(
 let host: HTMLElement | null = null;
 
 function showPrompt() {
-  if (host) return;
+  if (host || isVaultPage()) return;
   host = document.createElement("sns-vault-prompt");
   host.style.cssText = "all: initial; position: fixed; top: 12px; right: 12px; z-index: 2147483647;";
   // Closed: page scripts get no handle on what is inside.
@@ -92,7 +99,7 @@ function showPrompt() {
   frame.src = chrome.runtime.getURL("prompt.html");
   frame.title = "SNS Vault";
   frame.style.cssText =
-    "width: 360px; height: 196px; border: 0; border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.35); color-scheme: normal;";
+    "width: 360px; height: 204px; border: 0; border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.35); color-scheme: normal;";
   frame.setAttribute("allow", "");
   shadow.appendChild(frame);
   document.documentElement.appendChild(host);
@@ -109,7 +116,7 @@ chrome.runtime.onMessage.addListener((m: ToContent) => {
 });
 
 // After a sign-in the page usually reloads or moves on: ask whether a question is waiting for this tab.
-void send({ t: "page:ready" });
+if (!isVaultPage()) void send({ t: "page:ready" });
 
 // ------------------------------------------------------------ filling a saved login
 //
@@ -132,21 +139,47 @@ function isLoginField(i: HTMLInputElement): boolean {
   );
 }
 
+/** A field for choosing a new password: sign-up and change-password forms. */
+function isNewPasswordField(i: HTMLInputElement): boolean {
+  if (i.type !== "password") return false;
+  if (i.autocomplete === "new-password") return true;
+  if (i.autocomplete === "current-password") return false;
+  const scope = i.form ?? document;
+  return scope.querySelectorAll('input[type="password"]').length >= 2 || /new|confirm|signup|sign-up|register|create/i.test(`${i.name} ${i.id}`);
+}
+
 document.addEventListener(
   "focusin",
   (e) => {
     const t = e.target;
-    if (!(t instanceof HTMLInputElement) || !isLoginField(t) || !visible(t)) return;
+    if (isVaultPage() || !(t instanceof HTMLInputElement) || !visible(t)) return;
+    const newPassword = isNewPasswordField(t);
+    if (!newPassword && !isLoginField(t)) return;
     activeField = t;
+    // A new-password field already holding a value (typed or filled) needs no offer.
+    if (newPassword && t.value) return;
     if (Date.now() - lastFocusAsk < 1500) return;
     lastFocusAsk = Date.now();
-    chrome.runtime.sendMessage({ t: "fill:focus" }).catch(() => undefined);
+    const ask: FillToBackground = newPassword ? { t: "gen:focus", maxLength: t.maxLength } : { t: "fill:focus" };
+    chrome.runtime.sendMessage(ask).catch(() => undefined);
   },
   true,
 );
 
+/** Put a made password into the new-password field and its "type it again" twin. */
+function applyMade(password: string) {
+  const field = activeField;
+  if (!field?.isConnected) return;
+  const scope: ParentNode = field.form ?? document;
+  const targets = [...scope.querySelectorAll<HTMLInputElement>('input[type="password"]')].filter(
+    (i) => visible(i) && i.autocomplete !== "current-password" && (i === field || isNewPasswordField(i)),
+  );
+  for (const t of targets) setValue(t, password);
+  field.focus();
+}
+
 function showFill() {
-  if (!activeField?.isConnected) return;
+  if (isVaultPage() || !activeField?.isConnected) return;
   hideFill();
   const r = activeField.getBoundingClientRect();
   fillHost = document.createElement("sns-vault-fill");
@@ -199,6 +232,7 @@ chrome.runtime.onMessage.addListener((m: FillToContent) => {
   if (m.t === "fill:show") showFill();
   if (m.t === "fill:hide") hideFill();
   if (m.t === "fill:apply") applyFill(m.username, m.password);
+  if (m.t === "gen:apply") applyMade(m.password);
 });
 
 // Close the list on Escape or a click elsewhere on the page.

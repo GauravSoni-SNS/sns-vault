@@ -4,6 +4,7 @@
   "short_name": "SNS Vault",
   "version": "0.1.0",
   "description": "Saves the logins you use and fills them in next time. Locked on your device — only you can open it.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3gM6G3w6DJj7KmoMfvzP9akELVv5dXEpP1kxC2v3ZjOvRFIpVnaHXqAg9ZFVwF+FRL4aeW+6mF4sU3Uc8lukEbTDGtRte9Q91PTdFctH+zheeme8G6OmrvnwzC8xuyBaKMP1F9zyvVYj++j9mhwT+5C++1i9h5Ab35pKoINteA/1h6uLzYuUHXJbKUziSboVtcGEzeCzXJnNhd1UA1nwE4nophsGQjogkP+rU8cyMvRAx1vJVeXzuDzyxgHrqHYNCpJSOi07rfETjRbtl7ernqZueKI5fZezPz0X5u1yApdxoYf79gwL4F/Bj+0oEnvvEmqsWX1G6dYMyo5QTwcA4QIDAQAB",
   "minimum_chrome_version": "116",
   "icons": {
     "32": "icons/favicon-32.png",
@@ -36,7 +37,8 @@
   ],
   "permissions": [
     "storage",
-    "tabs"
+    "tabs",
+    "offscreen"
   ],
   "host_permissions": [
     "https://*/*",

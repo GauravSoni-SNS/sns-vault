@@ -50,9 +50,19 @@ export async function registerRoutes(app) {
 
   app.decorateRequest("auth", null);
 
+  // The browser extension gets its own session cookie. Cookies belong to a host,
+  // not to a page, so without this the extension and the website open in the same
+  // browser would share one session: signing out of one would sign out the other,
+  // and one could act as the other's account. A request from an extension carries
+  // its extension origin (always present on a cross-origin fetch), and only origins
+  // on ALLOWED_ORIGINS get this far (app.js).
+  const EXTENSION_ORIGIN = /^(chrome|moz|safari-web)-extension:\/\//;
+  const cookieNameFor = (req) =>
+    EXTENSION_ORIGIN.test(req.headers.origin ?? "") ? `${config.session.cookieName}_ext` : config.session.cookieName;
+
   /** Attach the session, if any. Routes decide whether they require one. */
   app.addHook("preHandler", async (req) => {
-    const token = req.cookies?.[config.session.cookieName];
+    const token = req.cookies?.[cookieNameFor(req)];
     req.auth = token ? await resolveSession(token) : null;
     // From here on, every query in this request runs as this account, and the
     // database refuses rows of any other (row-level security, db/007).
@@ -91,7 +101,7 @@ export async function registerRoutes(app) {
   };
 
   const setSessionCookie = (reply, token) => {
-    reply.setCookie(config.session.cookieName, token, {
+    reply.setCookie(cookieNameFor(reply.request), token, {
       path: "/",
       httpOnly: true,
       sameSite: "lax",
@@ -290,7 +300,7 @@ export async function registerRoutes(app) {
 
   app.post("/v1/auth/logout", async (req, reply) => {
     if (req.auth) await revokeSession(req.auth.sessionId);
-    reply.clearCookie(config.session.cookieName, { path: "/" });
+    reply.clearCookie(cookieNameFor(req), { path: "/" });
     return { ok: true };
   });
 
@@ -298,7 +308,7 @@ export async function registerRoutes(app) {
     const { userId } = await requireAuth(req);
     await revokeAllSessions(userId);
     await audit(userId, null, "session.revoked_all", req.ipPrefix, req.uaClass);
-    reply.clearCookie(config.session.cookieName, { path: "/" });
+    reply.clearCookie(cookieNameFor(req), { path: "/" });
     return { ok: true };
   });
 
@@ -342,6 +352,19 @@ export async function registerRoutes(app) {
       storageBytesUsed: Number(v.storage_bytes_used),
       storageQuotaBytes: Number(v.storage_quota_bytes),
     };
+  });
+
+  /**
+   * Which key generation the vault is on — no header. Devices ask this on every
+   * sync and at unlock, to notice a rotation made elsewhere. It carries nothing
+   * an offline guesser could use (the header, with its wrapped key, stays behind
+   * GET /v1/vault and its tight per-account limit), so routine checks no longer
+   * use up that limit and lock a new device out (found 2026-10-13).
+   */
+  app.get("/v1/vault/generation", async (req) => {
+    const { userId } = await requireAuth(req);
+    const v = await ownVault(userId);
+    return { vaultId: v.id, keyGeneration: v.key_generation };
   });
 
   app.put("/v1/vault/header", async (req) => {

@@ -1,24 +1,28 @@
 import { type FormEvent, useState } from "react";
 import { Door } from "../components/Door";
 import { call, passphraseBytes } from "../vault/client";
-import type { KdfProfile, UnlockInfo } from "../vault/protocol";
+import { emailError, foldLabel, type KdfProfile, type UnlockInfo } from "../vault/protocol";
 
 const MIN_CHARS = 12;
 
+// Create account (new flow, 2026-10-13): email + one main password. The account
+// is registered and the vault created in one go (worker: signUp), so the vault
+// is online from the start — there is no separate "turn on online copy" step.
+// The 24 backup words come next (App: recovery-key phase).
+
 export function SetupScreen({
   onCreated,
-  onRestore,
-  onGuardian,
   onSignIn,
+  onBack,
 }: {
   onCreated: (info: UnlockInfo) => void | Promise<void>;
-  /** Restore an existing vault from a backup file instead of making a new one. */
-  onRestore: () => void;
-  /** Make this browser a guardian for a vault held on another device. */
-  onGuardian: () => void;
-  /** Open an existing vault, held on the server, in this browser. */
+  /** "Already have an account?" */
   onSignIn: () => void;
+  /** Back to the Welcome screen. */
+  onBack: () => void;
 }) {
+  const [email, setEmail] = useState("");
+  const [emailFault, setEmailFault] = useState<string | null>(null);
   const [pass, setPass] = useState("");
   const [confirm, setConfirm] = useState("");
   const [profile, setProfile] = useState<KdfProfile>("desktop");
@@ -29,11 +33,13 @@ export function SetupScreen({
   const chars = [...pass.normalize("NFKC")].length;
   const tooShort = chars < MIN_CHARS;
   const mismatch = confirm.length > 0 && pass !== confirm;
-  const canSubmit = !tooShort && pass === confirm && ack && !busy;
+  const canSubmit = !tooShort && pass === confirm && ack && email.trim() !== "" && !busy;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!canSubmit) return;
+    const fault = emailError(email);
+    setEmailFault(fault);
+    if (fault || !canSubmit) return;
     setBusy(true);
     setError(null);
     const bytes = passphraseBytes(pass);
@@ -41,7 +47,7 @@ export function SetupScreen({
     setPass("");
     setConfirm("");
     try {
-      const info = await call("create", { passphrase: bytes, profile }, [bytes.buffer]);
+      const info = await call("signUp", { email: foldLabel(email), passphrase: bytes, profile }, [bytes.buffer]);
       await onCreated(info);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -57,18 +63,28 @@ export function SetupScreen({
 
   return (
     <Door
-      title="Your private vault"
-      tagline="A safe place for your passwords and important documents. Only you can open it."
+      title="Create your account"
+      tagline="One email and one main password — for the website, the apps and the browser extension."
       dial={busy ? "spinning" : "idle"}
-      dialStatus={busy ? "Locking your vault" : "New vault"}
+      dialStatus={busy ? "Creating your account" : "New account"}
     >
       <form className="card" onSubmit={submit}>
-        <span className="eyebrow">Step 1 of 2 · Choose your main password</span>
-        <h2>Create your vault</h2>
-        <p className="muted">
-          This is the one password you will remember. It opens your vault, and all your other passwords live inside.
-          It never leaves this device.
-        </p>
+        <span className="eyebrow">Step 1 of 2</span>
+        <h2>Create your account</h2>
+
+        <label>
+          Email
+          <input
+            type="email"
+            autoComplete="username"
+            value={email}
+            onChange={(e) => (setEmail(e.target.value), setEmailFault(null))}
+            disabled={busy}
+            placeholder="you@example.com"
+            autoFocus
+          />
+        </label>
+        {emailFault && <p className="error">{emailFault}</p>}
 
         <label>
           Main password
@@ -78,7 +94,7 @@ export function SetupScreen({
             value={pass}
             onChange={(e) => setPass(e.target.value)}
             disabled={busy}
-            autoFocus
+            placeholder={`At least ${MIN_CHARS} characters`}
           />
         </label>
         <div className="strength" data-level={strength} aria-live="polite">
@@ -88,13 +104,12 @@ export function SetupScreen({
             <i />
           </span>
           <span className="strength-label">
-            {pass ? strengthLabel : `${MIN_CHARS}+ characters`}
+            {pass ? strengthLabel : "5 random words is strongest"}
             {pass && tooShort && ` · ${chars} / ${MIN_CHARS}`}
           </span>
         </div>
         <p className="hint">
-          Tip: five or six random words — <em>copper lantern oak river pilot</em> — are stronger and easier to remember
-          than a short complicated password.
+          This is the one password you remember. It opens your vault and never leaves your device — we never see it.
         </p>
 
         <label>
@@ -108,6 +123,14 @@ export function SetupScreen({
           />
         </label>
         {mismatch && <div className="hint warn">The two don't match yet.</div>}
+
+        <label className="check">
+          <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} disabled={busy} />
+          <span>
+            I understand: nobody can reset my main password — not even SNS Vault. My backup words (next step) are
+            the only other way in.
+          </span>
+        </label>
 
         <details className="advanced">
           <summary>Using an old or slow device?</summary>
@@ -127,36 +150,22 @@ export function SetupScreen({
           </fieldset>
         </details>
 
-        <label className="check">
-          <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} disabled={busy} />
-          <span>
-            I understand: if I forget this password <strong>and</strong> lose the backup words I'm shown next,
-            nobody can open my vault — not even SNS Vault. There is no "reset password" button.
-          </span>
-        </label>
-
         {error && <p className="error">{error}</p>}
 
-        <div className="row">
-          <button type="submit" className="primary big block" disabled={!canSubmit}>
-            {busy ? "Creating your vault…" : "Create my vault"}
-          </button>
-        </div>
-        <p className="hint">Next: you'll get 24 backup words to write on paper.</p>
+        <button type="submit" className="primary big block" disabled={!canSubmit}>
+          {busy ? "Creating your account…" : "Create account"}
+        </button>
 
-        <div className="divider" />
-        <div className="door-links">
-          <span className="eyebrow">Already using SNS Vault?</span>
-          <button type="button" className="link" onClick={onSignIn} disabled={busy}>
-            Open my vault on this device (sign in)
+        <p className="hint center-text">
+          Already have an account?{" "}
+          <button type="button" className="link inline" onClick={onSignIn} disabled={busy}>
+            Sign in
           </button>
-          <button type="button" className="link" onClick={onRestore} disabled={busy}>
-            Bring my vault back from a backup file
+          {" · "}
+          <button type="button" className="link inline" onClick={onBack} disabled={busy}>
+            Back
           </button>
-          <button type="button" className="link" onClick={onGuardian} disabled={busy}>
-            Use this device to approve my important passwords (advanced)
-          </button>
-        </div>
+        </p>
       </form>
     </Door>
   );

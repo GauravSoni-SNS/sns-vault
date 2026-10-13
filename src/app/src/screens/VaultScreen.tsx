@@ -7,7 +7,6 @@ import { ExportPanel } from "../components/ExportPanel";
 import { GuardiansPanel } from "../components/GuardiansPanel";
 import { HelpPanel } from "../components/HelpPanel";
 import { HealthPanel } from "../components/HealthPanel";
-import { HomePanel } from "../components/HomePanel";
 import { ImportPanel } from "../components/ImportPanel";
 import { Icon, type IconName, Logo } from "../components/Icon";
 import { LockSettings } from "../components/LockSettings";
@@ -15,10 +14,11 @@ import { PresencePrompt } from "../components/PresencePrompt";
 import { RecordDetail } from "../components/RecordDetail";
 import { RecordEditor } from "../components/RecordEditor";
 import { SAFETY_TITLES, SafetyPanel, type SafetyPlace } from "../components/SafetyPanel";
+import { StaySafeBar } from "../components/StaySafe";
 import { SecuritySettings } from "../components/SecuritySettings";
 import { SyncPanel } from "../components/SyncPanel";
 import { TwoStepCard } from "../components/TwoStepCard";
-import { call } from "../vault/client";
+import { call, onEvent } from "../vault/client";
 import { finishPendingSaves, onFillConfirmNeeded } from "../vault/extension-bridge";
 import { type FileSummary, PRESENCE_REQUIRED, type RecordInput, type RecordView, type Summary, type UnlockInfo } from "../vault/protocol";
 
@@ -30,7 +30,7 @@ import { type FileSummary, PRESENCE_REQUIRED, type RecordInput, type RecordView,
 // behind them — every entry now says what it is, and the protection section is
 // grouped so it reads as one thing.
 
-type Section = "home" | "passwords" | "documents" | "safety" | SafetyPlace | "help";
+type Section = "passwords" | "documents" | "safety" | SafetyPlace | "help";
 
 /**
  * Everything about keeping the vault safe lives under one "Safety" entry: a
@@ -63,7 +63,8 @@ const LIST_SECTIONS: ReadonlySet<Section> = new Set(["passwords", "documents"]);
 export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => void }) {
   // Home first: it is where someone new learns what to do next, and where
   // everyone else sees at a glance that nothing needs them.
-  const [section, setSection] = useState<Section>("home");
+  // New flow (2026-10-13): the vault opens on your passwords.
+  const [section, setSection] = useState<Section>("passwords");
   // Two-step sign-in is an account setting: shown only once this vault is signed in.
   const [signedIn, setSignedIn] = useState(false);
   const [query, setQuery] = useState("");
@@ -74,6 +75,8 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
   const [importing, setImporting] = useState<string | null>(null);
   const [counts, setCounts] = useState({ passwords: info.count, documents: info.fileCount });
   const [pendingApprovals, setPendingApprovals] = useState(0);
+  // Devices this one just added automatically: never silent (devices.ts).
+  const [newDevices, setNewDevices] = useState<Array<{ platform: string; at: number }>>([]);
   const [savedNote, setSavedNote] = useState<string | null>(null);
   // In the extension: a website asked to fill a login while "confirm it's you" was due.
   const [fillConfirm, setFillConfirm] = useState<string | null>(null);
@@ -96,6 +99,9 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
     void reload(query);
   }, [query, reload]);
 
+  // A background sync brought in changes from another device: show them.
+  useEffect(() => onEvent((e) => e.event === "changed" && void reload(query)), [query, reload]);
+
   // In the browser extension: logins the person pressed Save on while the
   // vault was locked are saved now that it is open.
   useEffect(() => {
@@ -114,7 +120,10 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
     const tick = async () => {
       try {
         const s = await call("attentionState", undefined);
-        if (live) setPendingApprovals(s.guardianRequests + s.deviceEnrolments);
+        if (live) {
+          setPendingApprovals(s.guardianRequests + s.deviceEnrolments);
+          setNewDevices(s.newDevices);
+        }
       } catch {
         /* not signed in, or no guardians: nothing to show */
       }
@@ -189,7 +198,7 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
         .filter(Boolean)
         .join(" ")}
     >
-      {/* Always mounted, so "Add a document" works from Home as well as the list. */}
+      {/* Always mounted, so "Add a document" works from anywhere in the vault. */}
       <input ref={fileInput} type="file" multiple hidden onChange={(e) => void importFiles(e.target.files)} />
       <nav className="rail" aria-label="Vault">
         <div className="brand">
@@ -200,7 +209,6 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
           </span>
         </div>
 
-        {nav("home", "home", "Home")}
         {nav("passwords", "key", "Passwords", <span className="count">{counts.passwords}</span>)}
         {nav("documents", "file", "Documents", <span className="count">{counts.documents}</span>)}
         {nav("safety", "shield", "Safety", pendingApprovals > 0 ? <span className="dot" /> : null)}
@@ -329,6 +337,29 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
           </div>
         )}
         {importing && <div className="storage-notice">Locking and saving {importing}…</div>}
+        {newDevices.length > 0 && (
+          <div className="new-device-notice" role="status">
+            <span>
+              <strong>New device added to your vault:</strong>{" "}
+              {newDevices
+                .map((d) => `${d.platform === "web" ? "a browser or the extension" : d.platform}, ${new Date(d.at).toLocaleString()}`)
+                .join("; ")}
+              . It signed in with your name and main password. Not you? Remove it and change your main password.
+            </span>
+            <span className="row">
+              <button type="button" className="ghost" onClick={() => go("devices")}>
+                Check my devices
+              </button>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => void call("dismissNewDevices", undefined).then(() => setNewDevices([]))}
+              >
+                That was me
+              </button>
+            </span>
+          </div>
+        )}
         {fillConfirm && (
           <div className="card narrow" style={{ margin: "16px auto" }}>
             <PresencePrompt
@@ -356,6 +387,7 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
           </button>
         )}
 
+        {section === "passwords" && pane.kind === "empty" && <StaySafeBar onOpen={(place) => go(place)} />}
         {section === "passwords" && pane.kind === "empty" && (
           <div className="center">
             <Empty
@@ -396,19 +428,6 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
           </div>
         )}
 
-        {section === "home" && (
-          <Page>
-            <HomePanel
-              counts={counts}
-              onGo={(where) => go(where)}
-              onNewPassword={() => {
-                go("passwords");
-                setPane({ kind: "new" });
-              }}
-              onNewDocument={() => fileInput.current?.click()}
-            />
-          </Page>
-        )}
         {section === "help" && (
           <Page>
             <HelpPanel onGo={(where) => go(where)} />
@@ -435,14 +454,14 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
         )}
         {section === "keys" && (
           <Page>
-            <SecuritySettings onClose={() => go("home")} />
+            <SecuritySettings onClose={() => go("safety")} />
           </Page>
         )}
         {section === "backup" && (
           <Page>
             <div className="stack">
               <BackupPanel
-                onClose={() => go("home")}
+                onClose={() => go("safety")}
                 // A restore wipes and replaces local storage, so everything this
                 // page is holding is now about something that no longer exists.
                 // Reloading is the honest way to start again from what is there.
@@ -475,14 +494,14 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
         {section === "sync" && (
           <Page>
             <div className="stack" style={{ width: "100%", alignItems: "center" }}>
-              <SyncPanel onClose={() => go("home")} onSignedInChange={setSignedIn} />
+              <SyncPanel onClose={() => go("safety")} onSignedInChange={setSignedIn} />
               {signedIn && <TwoStepCard />}
             </div>
           </Page>
         )}
         {section === "settings" && (
           <Page>
-            <LockSettings onClose={() => go("home")} />
+            <LockSettings onClose={() => go("safety")} />
           </Page>
         )}
 

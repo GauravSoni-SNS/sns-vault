@@ -157,6 +157,20 @@ export async function linkVault(localHeader: Uint8Array, formatVersion: number, 
  * never had anywhere to store it — can open the vault again. The header holds the
  * *wrapped* vault key, so it is useless to anyone without the passphrase.
  */
+/**
+ * Which key generation the server's copy is on, without downloading the
+ * header. For the checks that run on every sync and at unlock; null when there
+ * is no session or no vault on the server.
+ */
+export async function remoteGeneration(): Promise<number | null> {
+  try {
+    return (await endpoints.getVaultGeneration()).keyGeneration;
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 404 || e.status === 401)) return null;
+    throw e;
+  }
+}
+
 export async function remoteHeader(): Promise<{ header: Uint8Array; keyGeneration: number } | null> {
   try {
     const v = await endpoints.getVault();

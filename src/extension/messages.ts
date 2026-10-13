@@ -39,7 +39,8 @@ export type ToBackground =
   | { t: "vault:pending" }
   | { t: "vault:handled"; tabId: number; ok: boolean; title?: string }
   | { t: "popup:open-vault" }
-  | { t: "popup:status" };
+  | { t: "popup:status" }
+  | { t: "popup:save-made"; tabId: number };
 
 export type ToContent = { t: "prompt:show" } | { t: "prompt:hide" };
 
@@ -77,7 +78,9 @@ export type FillView =
   | { kind: "locked"; site: string }
   | { kind: "lookalike"; site: string; imitates: string }
   | { kind: "confirm"; site: string }
-  | { kind: "error"; site: string; message: string };
+  | { kind: "error"; site: string; message: string }
+  /** A sign-up form: offer a strong password made right here. */
+  | { kind: "suggest"; site: string; password: string };
 
 export type FillToBackground =
   /** A login field got focus. The page address is taken from the tab, not from this message. */
@@ -85,12 +88,26 @@ export type FillToBackground =
   | { t: "fill:get" }
   | { t: "fill:choose"; id: string }
   | { t: "fill:open-vault" }
-  | { t: "fill:close" };
+  | { t: "fill:close" }
+  /** A new-password field got focus (sign-up or change-password form). */
+  | { t: "gen:focus"; maxLength: number }
+  | { t: "gen:use" };
 
 export type FillToContent =
   | { t: "fill:show" }
   | { t: "fill:hide" }
-  | { t: "fill:apply"; username: string; password: string };
+  | { t: "fill:apply"; username: string; password: string }
+  | { t: "gen:apply"; password: string };
+
+/** A password the extension made for a sign-up form, kept so it is never lost (30 minutes, memory only). */
+export interface Made {
+  tabId: number;
+  url: string;
+  password: string;
+  at: number;
+}
+
+export const MADE_TTL_MS = 30 * 60 * 1000;
 
 /** A login waiting for an answer, or for the vault to be opened. */
 export interface Pending {

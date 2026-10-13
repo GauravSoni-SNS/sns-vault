@@ -129,7 +129,10 @@ for (const file of tsFiles) {
   //      vault/settings.ts — the lock and clipboard preferences
   //      vault/context.ts  — a one-byte sentinel, written and immediately
   //                          removed, to test whether storage works at all
-  const STORAGE_WRITERS = ["vault/settings.ts", "vault/context.ts"];
+  //      vault/resume.ts   — the website tab's resume key (owner decision
+  //                          2026-10-13): sessionStorage only, dies with the tab,
+  //                          useless without the sealed blob the worker keeps
+  const STORAGE_WRITERS = ["vault/settings.ts", "vault/context.ts", "vault/resume.ts"];
   if (
     /localStorage\.setItem|sessionStorage\.setItem/.test(code) &&
     !STORAGE_WRITERS.some((m) => unix.endsWith(m))

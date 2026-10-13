@@ -8,7 +8,7 @@
   max-height: 140px;
   overflow-y: auto;
 }
-.matches button {
+.matches > li > button {
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -17,7 +17,7 @@
   text-align: left;
   padding: 8px 10px;
 }
-.matches button:hover {
+.matches > li > button:hover {
   border-color: var(--brass);
 }
 .matches small {
@@ -31,4 +31,81 @@
   .warn {
     color: #f08a7c;
   }
+}
+.made {
+  display: block;
+  padding: 9px 10px;
+  border: 1px dashed var(--brass);
+  border-radius: 8px;
+  font: 15px/1.3 "Cascadia Mono", "SF Mono", Consolas, ui-monospace, monospace;
+  letter-spacing: 0.04em;
+  word-break: break-all;
+  user-select: all;
+}
+.matches li > small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+/* The fill frame is small (320 × 210): keep every card inside it without scrolling. */
+main {
+  padding: 10px 12px 12px;
+}
+.note {
+  margin-top: 4px;
+}
+.matches li > .actions {
+  margin-top: 8px;
+}
+.made {
+  padding: 7px 10px;
+  font-size: 14px;
+}
+.matches {
+  max-height: 128px;
+  gap: 5px;
+}
+.matches > li > button {
+  padding: 6px 10px;
+}
+.warn-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid #e0aaa2;
+  border-radius: 10px;
+  background: #f7e3df;
+  color: #7a2620;
+  font-size: 13px;
+}
+.warn-box strong {
+  font-size: 15px;
+}
+.warn-box button {
+  margin-top: 2px;
+  border-color: #c9857b;
+  color: inherit;
+}
+@media (prefers-color-scheme: dark) {
+  .warn-box {
+    background: #3a1714;
+    border-color: #7a3a33;
+    color: #f6c3bb;
+  }
+  .warn-box button {
+    border-color: #7a3a33;
+  }
+}
+.matches:has(.warn-box) {
+  max-height: none;
+  overflow: visible;
+}
+.matches > li.warn-box > button {
+  width: auto;
+  flex-direction: row;
+  padding: 5px 14px;
 }

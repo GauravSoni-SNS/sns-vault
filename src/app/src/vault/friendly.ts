@@ -45,6 +45,8 @@ const RULES: Rule[] = [
     () => "Can't reach the SNS Vault server right now. Check your internet connection — your vault still works on this device.",
   ],
   [/^(too many requests|too many attempts)/i, () => "Too many tries in a short time. Wait a minute, then try again."],
+  [/already taken/i, () => "That email already has an account. Sign in instead."],
+  [/^authentication failed/i, () => "That email and main password don't match. Check both and try again."],
   [/^sign-in expired/i, () => "That sign-in took too long or had too many wrong codes. Start again."],
   [/^that code doesn't match/i, () => "That code doesn't match. Use the newest code in your authenticator app, or one of your recovery codes."],
   [/^(unauthorized|not signed in)/i, () => "You're signed out of your account. Sign in again under Safety → Online copy."],

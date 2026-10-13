@@ -24,6 +24,27 @@ import { config } from "./config.js";
 
 export const pool = new pg.Pool(config.db);
 
+// The database host closes connections it considers idle (Neon suspends idle
+// compute and its pooler drops sessions). pg reports that as an 'error' event;
+// with no listener, Node treats it as fatal and the whole API exits (found
+// 2026-10-13: the server died ~17 minutes after starting). A lost connection is
+// not an emergency: the pool discards idle ones itself, and one held by a request
+// fails its next query, which releases it with the error so it is destroyed.
+pool.on("error", () => {
+  /* an idle connection was closed by the server; the pool has already dropped it */
+});
+
+/** Keep a checked-out connection's 'error' event from taking the process down. */
+function guarded(client) {
+  if (!client.__snsGuarded) {
+    client.on("error", () => {
+      /* the next query on this client fails and it is released as broken */
+    });
+    client.__snsGuarded = true;
+  }
+  return client;
+}
+
 const context = new AsyncLocalStorage();
 
 /** Run `fn` with a fresh per-request database context. Returns the context. */
@@ -79,7 +100,7 @@ async function executor() {
   if (!store?.userId) return pool;
   if (store.done) throw new Error("query after the request's transaction was committed");
   store.client ??= (async () => {
-    const client = await pool.connect();
+    const client = guarded(await pool.connect());
     try {
       await client.query("BEGIN");
       await client.query("SELECT set_config('app.user_id', $1, true)", [store.userId]);
@@ -127,7 +148,7 @@ export async function tx(fn) {
       throw e;
     }
   }
-  const client = await pool.connect();
+  const client = guarded(await pool.connect());
   try {
     await client.query("BEGIN");
     const out = await fn(client);

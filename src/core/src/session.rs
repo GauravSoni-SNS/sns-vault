@@ -24,6 +24,9 @@ use crate::{aad, aead, rng};
 
 const INITIAL_GENERATION: u16 = 1;
 
+/// First byte of a resume blob (`Session::seal_resume`).
+const RESUME_FORMAT: u8 = 0x01;
+
 struct Entry {
     revision: u64,
     record: Record,
@@ -248,6 +251,48 @@ impl Session {
         let aad = aad::wrapped_vek(&header.vault_id, header.key_generation, &header.kdf);
         let vek_bytes = aead::open(kek.expose(), &header.wrapped_vek_nonce, &aad, &header.wrapped_vek)
             .map_err(|_| VaultError::WrongPassphrase)?;
+        let vek = SecretKey::from_slice(&vek_bytes)?;
+        Self::from_parts(header, vek)
+    }
+
+    // ------------------------------------------------- resume after a refresh
+
+    /// Seal the VEK under a random key held by one browser tab (owner decision
+    /// 2026-10-13: the website stays open across a refresh and locks when the tab
+    /// closes). The caller keeps `tab_key` only in that tab's own storage and the
+    /// blob beside the vault; either alone opens nothing.
+    ///
+    /// What this concedes, stated plainly: while the tab is open, code running in
+    /// that page could read both halves — the same exposure as the open vault in
+    /// that page already has. It never outlives the tab: closing it drops the key.
+    ///
+    /// Format: `0x01 || nonce(24) || ciphertext`.
+    pub fn seal_resume(&self, tab_key: &[u8]) -> Result<Vec<u8>> {
+        let key: [u8; 32] = tab_key.try_into().map_err(|_| VaultError::InvalidInput("resume key must be 32 bytes"))?;
+        let key = Zeroizing::new(key);
+        let aad = aad::session_resume(&self.header.vault_id, self.header.key_generation);
+        let (nonce, ct) = aead::seal(&key, &aad, self.vek.expose())?;
+        let mut out = Vec::with_capacity(1 + nonce.len() + ct.len());
+        out.push(RESUME_FORMAT);
+        out.extend_from_slice(&nonce);
+        out.extend_from_slice(&ct);
+        Ok(out)
+    }
+
+    /// Reopen the vault from a blob made by `seal_resume`, with that tab's key.
+    /// Any mismatch — another tab's key, another vault, a vault key rotated since,
+    /// an altered blob — fails exactly as a wrong passphrase does.
+    pub fn resume(tab_key: &[u8], sealed: &[u8], header_bytes: &[u8]) -> Result<Self> {
+        let header = VaultHeader::decode(header_bytes)?;
+        let key: [u8; 32] = tab_key.try_into().map_err(|_| VaultError::WrongPassphrase)?;
+        let key = Zeroizing::new(key);
+        if sealed.len() < 1 + aead::NONCE_LEN + aead::TAG_LEN || sealed[0] != RESUME_FORMAT {
+            return Err(VaultError::WrongPassphrase);
+        }
+        let mut nonce = [0u8; aead::NONCE_LEN];
+        nonce.copy_from_slice(&sealed[1..1 + aead::NONCE_LEN]);
+        let aad = aad::session_resume(&header.vault_id, header.key_generation);
+        let vek_bytes = aead::open(&key, &nonce, &aad, &sealed[1 + aead::NONCE_LEN..]).map_err(|_| VaultError::WrongPassphrase)?;
         let vek = SecretKey::from_slice(&vek_bytes)?;
         Self::from_parts(header, vek)
     }

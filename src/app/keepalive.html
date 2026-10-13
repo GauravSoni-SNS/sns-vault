@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- CSP -->
+    <title>SNS Vault (background)</title>
+  </head>
+  <body>
+    <!--
+      Browser extension only: a hidden page (chrome.offscreen) that stays
+      connected to the shared vault worker, so the vault keeps running while its
+      tab is refreshed or closed, and that answers the extension's "save this
+      login?" and "fill this login?" questions. It shows nothing and holds no keys
+      itself — the worker does.
+    -->
+    <script type="module" src="/src/keepalive.ts"></script>
+  </body>
+</html>

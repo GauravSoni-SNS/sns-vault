@@ -3,7 +3,7 @@ import { call, passphraseBytes } from "../vault/client";
 import { friendly } from "../vault/friendly";
 import { SecondStep } from "./SecondStep";
 import { registerPasskey, signInWithPasskey } from "../vault/passkey";
-import { accountLabelError, foldLabel, type SyncOutcome, type SyncStatus, TWO_FACTOR_REQUIRED } from "../vault/protocol";
+import { accountLabelError, emailError, foldLabel, type SyncOutcome, type SyncStatus, TWO_FACTOR_REQUIRED } from "../vault/protocol";
 
 // Account and synchronisation.
 //
@@ -41,6 +41,9 @@ export function SyncPanel({
   const [labelFault, setLabelFault] = useState<string | null>(null);
   const [peers, setPeers] = useState(0);
   const [secondStep, setSecondStep] = useState(false);
+  // "This vault already has an online copy": a password box of its own for the way out.
+  const [choicePass, setChoicePass] = useState("");
+  const [confirmNew, setConfirmNew] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -88,7 +91,8 @@ export function SyncPanel({
   function submitName(purpose: "accountRegister" | "accountSignIn") {
     return (e: FormEvent) => {
       e.preventDefault();
-      const fault = accountLabelError(label);
+      // A new account is an email address; signing in still accepts an older name.
+      const fault = purpose === "accountRegister" ? emailError(label) : accountLabelError(label);
       setLabelFault(fault);
       if (fault || !pass) return;
       const bytes = passphraseBytes(pass);
@@ -101,6 +105,34 @@ export function SyncPanel({
 
   const authed = status?.authenticated ?? false;
   const storageOk = status?.storageOk ?? true;
+  /** The vault refused a second online copy (vault.worker.ts, guardAccountName). */
+  const nameConflict = !authed && error !== null && /already has an online copy|online copy is under the name/.test(error);
+  // When the vault remembers its online copy's name, signing in uses that name, not the one typed.
+  const knownName = (error?.match(/online copy is under the name "([^"]+)"/) ?? [])[1] ?? null;
+  const signInName = knownName ?? label;
+
+  function signInInstead() {
+    if (!choicePass || accountLabelError(signInName)) return;
+    const bytes = passphraseBytes(choicePass);
+    setChoicePass("");
+    setConfirmNew(false);
+    void run("accountSignIn", async () => {
+      await call("accountSignIn", { label: foldLabel(signInName), passphrase: bytes }, [bytes.buffer]);
+    });
+  }
+
+  function startNewCopy() {
+    if (!choicePass || accountLabelError(label)) return;
+    // Two copies: one confirms it is you, one makes the new account. Both are zeroized by the core.
+    const check = passphraseBytes(choicePass);
+    const make = passphraseBytes(choicePass);
+    setChoicePass("");
+    setConfirmNew(false);
+    void run("accountRegister", async () => {
+      await call("startNewOnlineCopy", { passphrase: check }, [check.buffer]);
+      await call("accountRegister", { label: foldLabel(label), passphrase: make }, [make.buffer]);
+    });
+  }
 
   return (
     <div className="card narrow settings">
@@ -146,17 +178,17 @@ export function SyncPanel({
           {mode === "name" ? (
             <form onSubmit={submitName("accountRegister")}>
               <p className="hint">
-                <strong>First time?</strong> Pick any name and press <em>Turn on online copy</em>. <strong>Already did
-                this on another device?</strong> Type the same name and press <em>Sign in</em>.
+                <strong>First time?</strong> Type your email and press <em>Turn on online copy</em>. <strong>Already have
+                an account?</strong> Type its email and press <em>Sign in</em>.
               </p>
               <label>
-                Name for your online copy
+                Email
                 <input
                   value={label}
                   autoComplete="username"
                   onChange={(e) => (setLabel(e.target.value), setLabelFault(null))}
                   disabled={busy !== null}
-                  placeholder="any name you'll remember, e.g. riya-vault"
+                  placeholder="you@example.com"
                 />
               </label>
               {labelFault && <p className="error">{labelFault}</p>}
@@ -270,6 +302,52 @@ export function SyncPanel({
       )}
 
       {error && <p className="error">{error}</p>}
+      {nameConflict && (
+        <div className="choice-box">
+          <strong>What would you like to do?</strong>
+          <p className="small">
+            {knownName ? (
+              <>
+                This vault's online copy is called <b>{knownName}</b>. Sign in with it — this is almost always right.
+              </>
+            ) : (
+              <>
+                <b>Sign in</b> with the name you used before — this is almost always right. If you have forgotten it, you
+                can start a new online copy instead.
+              </>
+            )}
+          </p>
+          <label>
+            Main password
+            <input type="password" autoComplete="current-password" value={choicePass} onChange={(e) => setChoicePass(e.target.value)} disabled={busy !== null} />
+          </label>
+          <div className="row wrap">
+            <button type="button" className="primary" disabled={busy !== null || !choicePass || !signInName} onClick={signInInstead}>
+              {busy === "accountSignIn" ? "Signing in…" : `Sign in as "${signInName || "…"}"`}
+            </button>
+            <button type="button" className="danger-ghost" disabled={busy !== null} onClick={() => setConfirmNew(true)}>
+              Start a new online copy instead
+            </button>
+          </div>
+          {confirmNew && (
+            <div className="danger-zone">
+              <p>
+                <strong>Start a new online copy named "{label}"?</strong> Everything on this device stays and is copied to
+                the new online copy. The old online copy will no longer be used by this vault, and other devices still
+                using it will not see changes made here.
+              </p>
+              <div className="row wrap">
+                <button type="button" className="danger" disabled={busy !== null || !choicePass || !label} onClick={startNewCopy}>
+                  {busy === "accountRegister" ? "Starting…" : "Yes, start a new online copy"}
+                </button>
+                <button type="button" onClick={() => setConfirmNew(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       <details className="advanced">
         <summary>Could the server cheat? (details)</summary>

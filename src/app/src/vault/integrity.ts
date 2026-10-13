@@ -289,6 +289,39 @@ export async function clearIncidents(): Promise<void> {
   await put(KEY_INCIDENTS, []);
 }
 
+/**
+ * Forget everything this device remembered about its online copy — the last
+ * verified manifest, the leaf set, pending roster edits and past incidents —
+ * so the vault can start a new online copy under a new account. Only ever on
+ * the person's explicit, passphrase-confirmed request: forgetting the head is
+ * forgetting what rollback protection compares against.
+ */
+export async function forgetOnlineCopy(): Promise<void> {
+  for (const key of [KEY_HEAD, KEY_LEAVES, KEY_EDITS]) await put(key, undefined);
+  await put(KEY_INCIDENTS, []);
+}
+
+// ---------------------------------------------- reopening after a page refresh
+//
+// The vault key sealed under one browser tab's resume key (core: seal_resume).
+// Useless without that key, which lives only in the tab's own sessionStorage
+// (vault/resume.ts) and dies with the tab. Removed on every lock except the
+// page itself going away, which is what a refresh is.
+
+const KEY_RESUME = "resume";
+
+export async function getResume(): Promise<number[] | null> {
+  return (await get<number[]>(KEY_RESUME)) ?? null;
+}
+
+export async function setResume(blob: number[]): Promise<boolean> {
+  return put(KEY_RESUME, blob);
+}
+
+export async function forgetResume(): Promise<void> {
+  await put(KEY_RESUME, undefined);
+}
+
 /** Only for the wipe path; integrity state is not user data but it is device state. */
 export async function wipe(): Promise<void> {
   const handle = await open();

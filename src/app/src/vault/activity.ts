@@ -5,6 +5,7 @@
 // which is exactly when the machine is unattended.
 
 import { call } from "./client";
+import { inExtension } from "./extension-bridge";
 
 const ACTIVITY_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart", "focus"] as const;
 /** Throttle: one message per this interval, no matter how much the user moves. */
@@ -27,7 +28,11 @@ export function startActivityReporting(): () => void {
 
   // Lock on the way out. Best effort: `pagehide` is the most reliable of a bad
   // set, and if it does not arrive the worker dies with the page anyway.
+  // In the browser extension the vault runs in the background, shared by its
+  // pages, so refreshing or closing the vault tab must not lock it (owner
+  // decision 2026-10-13); it locks with the browser, the timer or the Lock button.
   const leaving = () => {
+    if (inExtension) return;
     void call("lock", { reason: "shutdown" }).catch(() => {});
   };
 

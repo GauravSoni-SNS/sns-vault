@@ -13,11 +13,22 @@ import { defineConfig, type Plugin } from "vite";
  * `frame-ancestors` cannot be set from a <meta> tag; the production host must also
  * send it (and this same policy) as real HTTP headers.
  */
-const CSP = [
+/**
+ * The browser-extension build talks to the server by its full address
+ * (VITE_API_BASE, set by scripts/build-extension.mjs): allow that one origin,
+ * and only in that build. The website keeps `connect-src 'self'`.
+ */
+function connectSrc(mode: string): string {
+  const base = process.env.VITE_API_BASE ?? "";
+  if (mode !== "extension" || !/^https?:\/\//.test(base)) return "connect-src 'self'";
+  return `connect-src 'self' ${new URL(base).origin}`;
+}
+
+const cspFor = (mode: string) => [
   "default-src 'none'",
   "script-src 'self' 'wasm-unsafe-eval'",
   "worker-src 'self'",
-  "connect-src 'self'",
+  connectSrc(mode),
   "style-src 'self'",
   // blob: is required for the in-app document viewer; the bytes come from the
   // worker, never from the network. No remote origin is permitted anywhere.
@@ -30,27 +41,29 @@ const CSP = [
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
-].join("; ");
+];
 
-function productionCsp(): Plugin {
+function productionCsp(mode: string): Plugin {
   return {
     name: "sns-vault-csp",
     apply: "build",
     transformIndexHtml(html) {
       return html.replace(
         "<!-- CSP -->",
-        `<meta http-equiv="Content-Security-Policy" content="${CSP}" />`,
+        `<meta http-equiv="Content-Security-Policy" content="${cspFor(mode).join("; ")}" />`,
       );
     },
   };
 }
 
-export default defineConfig({
-  plugins: [react(), productionCsp()],
+export default defineConfig(({ mode }) => ({
+  plugins: [react(), productionCsp(mode)],
   worker: { format: "es" },
   build: {
     target: "es2022",
     sourcemap: false,
+    // The extension build adds its hidden background page (keepalive.html).
+    rollupOptions: mode === "extension" ? { input: { main: "index.html", keepalive: "keepalive.html" } } : undefined,
   },
   server: {
     port: 5173,
@@ -70,4 +83,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

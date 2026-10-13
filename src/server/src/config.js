@@ -123,8 +123,13 @@ export const config = {
   },
 
   session: {
-    idleMs: 30 * 60_000,
-    absoluteMs: 14 * 24 * 60 * 60_000,
+    // Owner decision 2026-10-13: no automatic sign-out in normal use. A session
+    // lasts 30 days past its last use (180 days at most); "Sign out" and "sign out
+    // everywhere" stay. The session only reaches ciphertext — opening the vault
+    // still needs the main password on the device — and two-step sign-in guards
+    // new sign-ins.
+    idleMs: 30 * 24 * 60 * 60_000,
+    absoluteMs: 180 * 24 * 60 * 60_000,
     // A guardian waits; that is its job. Its session reaches only the relay.
     guardianIdleMs: 30 * 24 * 60 * 60_000,
     guardianAbsoluteMs: 90 * 24 * 60 * 60_000,

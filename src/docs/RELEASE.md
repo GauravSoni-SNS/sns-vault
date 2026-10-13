@@ -49,6 +49,9 @@ of the above.
      Generate once (`openssl rand -hex 32`), keep it in the host's secret store,
      never in the repository; losing it disables two-step sign-in for every
      account (they would need their recovery codes).
+   - when the browser extension is released: `ALLOWED_ORIGINS` also lists
+     `chrome-extension://<its store ID>` (exactly — never a pattern), and the
+     extension is built with `SNS_EXTENSION_API_BASE=https://<domain>/api/v1`
 8. Check from outside:
    - `curl -sI https://<domain>/` shows the Content-Security-Policy with
      `frame-ancestors 'none'`, `Strict-Transport-Security`, `nosniff`,

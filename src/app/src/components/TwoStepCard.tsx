@@ -97,7 +97,7 @@ export function TwoStepCard() {
       <h2>Two-step sign-in</h2>
       <p className="muted">
         {status.enabled
-          ? "On. Signing in with your account name needs your main password and a code from your phone."
+          ? "On. Signing in on a new device needs your email, your main password and a code from your phone."
           : "Ask for a code from your phone as well as your main password when you sign in on a new device. Someone who learns your main password still can't get into your account."}
       </p>
 

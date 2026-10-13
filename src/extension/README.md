@@ -26,6 +26,37 @@ Status: **first working version — test data only** (same trial rules as the ap
    box. A list of your saved logins for that site appears under it; pick one
    and both boxes are filled (it never presses Sign in for you). With the
    vault locked, the list offers to open it.
+7. **Sign-up:** open http://127.0.0.1:5190/signup.html and click "Choose a
+   password". SNS Vault offers a strong password; **Use it** fills both
+   password boxes. After **Create account**, it asks to save the login. A made
+   password you never save stays in the toolbar popup for 30 minutes, with
+   **Save to vault**.
+
+## Online copy (same vault as the website)
+
+The extension's vault talks to the SNS Vault server directly, with a sign-in
+cookie of its own (signing out of the website does not sign out the extension,
+and the reverse).
+
+- The extension has a **fixed ID**, `ooemlihfpiaagakieododcpeailcfhpj`, from the
+  public `key` in `manifest.json`. The server accepts it only because
+  `ALLOWED_ORIGINS` lists `chrome-extension://ooemlihfpiaagakieododcpeailcfhpj`
+  (already set for the local `sns-vault-api` server). Any other extension is refused.
+- Server address: `http://127.0.0.1:8787/v1` in development. For a release, build with
+  `SNS_EXTENSION_API_BASE=https://<domain>/api/v1` and add the extension origin to
+  the production `ALLOWED_ORIGINS`.
+- To get the same passwords as the website: in the extension's vault choose
+  **Open my vault on this device (sign in)** with the same name and main password.
+
+## The vault stays open while the browser is open
+
+In the extension the vault runs in a shared background worker, kept alive by a
+hidden page (`app/keepalive.html`, opened with `chrome.offscreen`). Refreshing or
+closing the vault tab does not lock it; it locks when the browser closes, when
+the auto-lock time passes (default 4 hours, "Never" can be chosen), or when the
+Lock button is pressed. That hidden page also answers save/fill questions, so
+they work with no vault tab open. The website keeps its stricter behaviour:
+refreshing it locks the vault.
 
 ## How it fits together
 
@@ -40,8 +71,5 @@ Status: **first working version — test data only** (same trial rules as the ap
 
 ## Not done yet
 
-- The strong-password offer on sign-up forms (next step).
-- **Online copy inside the extension** — the extension's vault is on its own for now
-  (use a backup file to bring your vault in). Connecting it to your account comes next.
 - **Face / fingerprint** inside the extension — main password and phone code work.
 - Firefox and Safari versions; connection to the desktop app.

@@ -6,7 +6,13 @@
 // Everything sent here is ciphertext the server cannot open, plus WebAuthn
 // ceremony data. No key, no plaintext field, no passphrase.
 
-const BASE = "/api/v1";
+// The one exception is the browser-extension build, whose pages live at
+// chrome-extension://… and so have no same-origin server. It is given the
+// server's address at build time (VITE_API_BASE, set by build-extension.mjs),
+// and the server accepts it only for the exact extension origin on its
+// allow-list, with a session cookie of its own (server/src/routes.js).
+const BASE: string = import.meta.env.VITE_API_BASE || "/api/v1";
+const CROSS_ORIGIN = /^https?:\/\//.test(BASE);
 
 export class ApiError extends Error {
   constructor(
@@ -23,8 +29,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   try {
     res = await fetch(BASE + path, {
       method,
-      // Cookies are the session; they are same-origin, HttpOnly and set by the server.
-      credentials: "same-origin",
+      // Cookies are the session; they are HttpOnly and set by the server.
+      // Same-origin on the website; the extension's own cookie in the extension.
+      credentials: CROSS_ORIGIN ? "include" : "same-origin",
       headers: body === undefined ? {} : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -154,6 +161,8 @@ export const endpoints = {
   twoFactorDisable: (code: string) => api.post<{ ok: true }>("/auth/2fa/disable", { code }),
 
   getVault: () => api.get<ServerVault>("/vault"),
+  /** The key generation only — for routine checks; the header stays behind getVault's limit. */
+  getVaultGeneration: () => api.get<{ vaultId: string; keyGeneration: number }>("/vault/generation"),
   createVault: (formatVersion: number, keyGeneration: number, header: string) =>
     api.post<{ vaultId: string }>("/vault", { formatVersion, keyGeneration, header }),
 

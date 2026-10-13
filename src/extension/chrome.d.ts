@@ -15,6 +15,7 @@ declare namespace chrome {
       id?: string;
     }
     function getURL(path: string): string;
+    function getContexts(filter: { contextTypes?: string[]; documentUrls?: string[] }): Promise<unknown[]>;
     function sendMessage<T = unknown>(message: unknown): Promise<T>;
     const onMessage: {
       addListener(
@@ -33,6 +34,10 @@ declare namespace chrome {
     function create(p: { url: string; active?: boolean }): Promise<Tab>;
     function update(tabId: number, p: { active?: boolean }): Promise<Tab>;
     const onRemoved: { addListener(cb: (tabId: number) => void): void };
+  }
+  /** A hidden extension page; used here only to keep the shared vault worker running. */
+  namespace offscreen {
+    function createDocument(p: { url: string; reasons: string[]; justification: string }): Promise<void>;
   }
   namespace windows {
     function update(windowId: number, p: { focused?: boolean }): Promise<unknown>;

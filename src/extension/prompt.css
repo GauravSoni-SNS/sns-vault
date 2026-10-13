@@ -105,3 +105,32 @@ button:focus-visible {
   outline: 2px solid var(--brass);
   outline-offset: 2px;
 }
+.made-list {
+  margin-top: 10px;
+}
+.made-list[hidden] {
+  display: none;
+}
+.made-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+/* Who: site on one line, username and a few dots on the next — never wrapping. */
+#who {
+  display: flex;
+  flex-direction: column;
+  word-break: normal;
+}
+#who > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#who strong {
+  color: var(--text);
+  font-weight: 600;
+}

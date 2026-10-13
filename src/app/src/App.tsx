@@ -8,11 +8,13 @@ import { GuardianScreen } from "./screens/GuardianScreen";
 import { RecoverScreen } from "./screens/RecoverScreen";
 import { SignInScreen } from "./screens/SignInScreen";
 import { SetupScreen } from "./screens/SetupScreen";
+import { WelcomeScreen } from "./screens/WelcomeScreen";
 import { UnlockScreen } from "./screens/UnlockScreen";
 import { VaultScreen } from "./screens/VaultScreen";
 import { startActivityReporting } from "./vault/activity";
 import { call, onEvent } from "./vault/client";
 import { clearOnLock } from "./vault/clipboard";
+import { armForThisTab, forgetThisTab, resumeThisTab } from "./vault/resume";
 import type { LockReason, Status, UnlockInfo } from "./vault/protocol";
 import { loadLockPolicy, loadPresencePolicy } from "./vault/settings";
 
@@ -27,6 +29,8 @@ type Phase =
   | { kind: "guardian" }
   // A new browser opening a vault that already exists on another device.
   | { kind: "signin" }
+  // New flow (2026-10-13): no vault on this device — Create account or Sign in.
+  | { kind: "welcome" }
   // Restoring has to be reachable **without** an open vault. Someone restoring a
   // backup has usually lost the device, the passphrase, or both; putting the
   // only entry point inside the unlocked vault would mean it worked exactly when
@@ -48,13 +52,34 @@ export function App() {
     try {
       const s = await call("status", undefined);
       setStatus(s);
+      // In the extension the vault keeps running behind its tab: after a
+      // refresh, carry on where the person was instead of locking them out.
+      if (s.unlocked) {
+        const open = await call("resume", undefined);
+        if (open) {
+          setPhase({ kind: "unlocked", info: open });
+          return;
+        }
+      }
+      // On the website: this tab was refreshed while the vault was open. Reopen
+      // it with the tab's own key instead of asking for the password (vault/resume.ts).
+      if (s.exists && !s.guardianMode) {
+        const resumed = await resumeThisTab();
+        if (resumed) {
+          await call("setLockPolicy", { policy: loadLockPolicy() });
+          await call("setPresencePolicy", { policy: loadPresencePolicy() });
+          await armForThisTab();
+          setPhase({ kind: "unlocked", info: resumed });
+          return;
+        }
+      }
       // A server copy counts as a vault: it can be opened with the passphrase.
       setPhase(
         s.guardianMode
           ? { kind: "guardian" }
           : s.exists || s.remoteAvailable
             ? { kind: "locked", reason: null }
-            : { kind: "setup" },
+            : { kind: "welcome" },
       );
     } catch (e) {
       // Storage can no longer cause this: the store falls back to memory. Anything
@@ -72,8 +97,10 @@ export function App() {
     const stopReporting = startActivityReporting();
     const off = onEvent((e) => {
       if (e.event === "locked") {
-        // Anything copied from the vault goes with the keys.
+        // Anything copied from the vault goes with the keys — and this tab's resume key.
         void clearOnLock();
+        // "shutdown" is this page going away — a refresh — so the tab keeps its key.
+        if (e.reason !== "shutdown") forgetThisTab();
         setLockWarningMs(0);
         setPhase({ kind: "locked", reason: e.reason });
       } else if (e.event === "lockWarning") {
@@ -89,6 +116,7 @@ export function App() {
   const onUnlocked = async (info: UnlockInfo) => {
     await call("setLockPolicy", { policy: loadLockPolicy() });
     await call("setPresencePolicy", { policy: loadPresencePolicy() });
+    await armForThisTab();
     setLockWarningMs(0);
     setPhase({ kind: "unlocked", info });
   };
@@ -104,6 +132,7 @@ export function App() {
   const onCreated = async (info: UnlockInfo) => {
     await call("setLockPolicy", { policy: loadLockPolicy() });
     await call("setPresencePolicy", { policy: loadPresencePolicy() });
+    await armForThisTab();
     setLockWarningMs(0);
     try {
       const { words } = await call("createRecoveryKey", {});
@@ -115,6 +144,7 @@ export function App() {
 
   const onLock = async () => {
     void clearOnLock();
+    forgetThisTab();
     await call("lock", { reason: "manual" });
     setLockWarningMs(0);
     setPhase({ kind: "locked", reason: "manual" });
@@ -170,16 +200,29 @@ export function App() {
           </div>
         </div>
       )}
+      {phase.kind === "welcome" && (
+        <WelcomeScreen
+          onCreate={() => setPhase({ kind: "setup" })}
+          onSignIn={() => setPhase({ kind: "signin" })}
+          onRestore={() => setPhase({ kind: "restoring" })}
+          onGuardian={() => setPhase({ kind: "guardian" })}
+        />
+      )}
       {phase.kind === "setup" && (
         <SetupScreen
           onCreated={onCreated}
-          onRestore={() => setPhase({ kind: "restoring" })}
-          onGuardian={() => setPhase({ kind: "guardian" })}
           onSignIn={() => setPhase({ kind: "signin" })}
+          onBack={() => setPhase({ kind: "welcome" })}
         />
       )}
-      {phase.kind === "signin" && <SignInScreen onOpened={onUnlocked} onBack={() => setPhase({ kind: "setup" })} />}
-      {phase.kind === "guardian" && <GuardianScreen onLeave={() => setPhase({ kind: "setup" })} />}
+      {phase.kind === "signin" && (
+        <SignInScreen
+          onOpened={onUnlocked}
+          onBack={() => setPhase({ kind: "welcome" })}
+          onCreate={() => setPhase({ kind: "setup" })}
+        />
+      )}
+      {phase.kind === "guardian" && <GuardianScreen onLeave={() => setPhase({ kind: "welcome" })} />}
       {phase.kind === "recovery-key" && (
         <Door
           title="One last thing"

@@ -27,7 +27,12 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 
 // 1. The vault app, with relative paths so it works from chrome-extension://<id>/vault/.
-console.log("› vault app");
+//    Its pages have no same-origin server, so it is told the server's address.
+//    Development default: the local API. A release build must set
+//    SNS_EXTENSION_API_BASE to the production address (https://<domain>/api/v1),
+//    and that server's ALLOWED_ORIGINS must list chrome-extension://<the extension's id>.
+process.env.VITE_API_BASE = process.env.SNS_EXTENSION_API_BASE ?? "http://127.0.0.1:8787/v1";
+console.log(`› vault app (server: ${process.env.VITE_API_BASE})`);
 await build({
   root: app,
   base: "./",

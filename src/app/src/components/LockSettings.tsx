@@ -12,7 +12,14 @@ import {
   saveTheme,
 } from "../vault/settings";
 
-const label = (ms: number) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} min` : `${Math.round(ms / 1000)} s`);
+const label = (ms: number) =>
+  ms === 0
+    ? "Never"
+    : ms >= 60 * 60_000
+      ? `${Math.round(ms / (60 * 60_000))} hour${ms === 60 * 60_000 ? "" : "s"}`
+      : ms >= 60_000
+        ? `${Math.round(ms / 60_000)} minutes`
+        : `${Math.round(ms / 1000)} seconds`;
 
 export function LockSettings({ onClose }: { onClose: () => void }) {
   const [policy, setPolicy] = useState<LockPolicy>(loadLockPolicy);
@@ -65,7 +72,7 @@ export function LockSettings({ onClose }: { onClose: () => void }) {
       <h2>Auto-lock</h2>
 
       <label>
-        Lock after inactivity
+        Lock by itself when I haven't used it for
         <select
           value={policy.idleMs}
           onChange={(e) => void apply({ ...policy, idleMs: Number(e.target.value) })}
@@ -87,9 +94,16 @@ export function LockSettings({ onClose }: { onClose: () => void }) {
         <span>Also lock 2 minutes after this tab goes into the background</span>
       </label>
 
+      {policy.idleMs === 0 && (
+        <p className="hint warn">
+          <strong>Never:</strong> while this browser is open, anyone using this computer can open your passwords
+          without typing anything. Press <em>Lock vault</em> when you step away, and don't choose this on a shared
+          computer. The vault still locks when you close the browser.
+        </p>
+      )}
       <p className="muted small">
-        There is no "never lock" setting. The timer runs inside the vault worker, not on the page, so it keeps
-        counting when the tab is throttled — which is exactly when the computer tends to be unattended.
+        The timer keeps counting even when the tab is in the background — which is exactly when the computer tends to
+        be unattended.
       </p>
       <p className="muted small">
         Locking closes the vault and clears everything you opened from this device's memory. Closing the tab does the same.

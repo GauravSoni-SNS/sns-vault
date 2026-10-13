@@ -2556,3 +2556,132 @@ button.link.inline {
   background: var(--warn-bg);
   color: var(--warn-text);
 }
+
+/* Extension, first run: "use the vault you already have" comes first. */
+.extension-first {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.extension-first strong {
+  font-size: 18px;
+}
+
+/* "This vault already has an online copy" — the way out, right under the message. */
+.choice-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--brass-line);
+  border-radius: var(--radius);
+  background: var(--brass-soft);
+  color: var(--text);
+}
+.choice-box p {
+  margin: 0;
+}
+
+/* "New device added" — shown on the device that added it, never silent. */
+.new-device-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 12px 24px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+/* =============================================================== NEW FLOW (2026-10-13) */
+
+/* Welcome: two big choices. */
+.welcome h2 {
+  margin-top: 0;
+}
+.welcome-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+button.secondary-strong {
+  background: transparent;
+  border: 2px solid var(--ink);
+  color: var(--ink);
+  font-weight: 600;
+}
+button.secondary-strong:hover {
+  background: var(--brass-soft);
+}
+.center-text {
+  text-align: center;
+}
+
+/* "Stay safe · 2 of 3 done" — one line at the top of Passwords. */
+.stay-safe-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 24px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--brass-line);
+  border-radius: var(--radius);
+  background: var(--brass-soft);
+  color: var(--text);
+}
+
+/* The 3-step checklist at the top of Safety. */
+.stay-safe-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.stay-safe-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.stay-safe-list li.todo {
+  border: 2px solid var(--ink);
+}
+.stay-safe-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--brass-soft);
+  color: var(--brass);
+}
+.stay-safe-list li.done .stay-safe-mark {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.stay-safe-text {
+  flex: 1 1 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.stay-safe-text span {
+  font-size: 14px;
+  color: var(--muted);
+}

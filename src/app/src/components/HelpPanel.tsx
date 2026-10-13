@@ -96,7 +96,7 @@ export function HelpPanel({ onGo }: { onGo: (where: HelpTarget) => void }) {
             everywhere. A backup file is a snapshot you keep yourself; nothing you do later changes it.
           </Faq>
           <Faq q="…know what the SNS Vault server can see?">
-            Only your account name, how many locked items you have, roughly how big they are, and when they change. Not
+            Only your email address, how many locked items you have, roughly how big they are, and when they change. Not
             your passwords, not their names or websites, not your documents, and not your main password.
           </Faq>
           <Faq q="…know why opening takes a few seconds?">

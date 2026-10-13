@@ -4,10 +4,36 @@
 import { friendly } from "./friendly";
 import { isEvent, type Api, type Event, type Method, type Request, type Response } from "./protocol";
 
-const worker = new Worker(new URL("./vault.worker.ts", import.meta.url), {
-  type: "module",
-  name: "sns-vault-core",
-});
+/** Either a dedicated worker or a SharedWorker's port: the same postMessage/onmessage shape. */
+interface Channel {
+  postMessage(message: unknown, transfer: Transferable[]): void;
+  onmessage: ((ev: MessageEvent) => void) | null;
+}
+
+// In the browser extension the vault runs in a SharedWorker: every extension page
+// (the vault tab, and a hidden background page that keeps it alive) connects to the
+// same one, so refreshing or closing the vault tab does not lock the vault (owner
+// decision 2026-10-13). On the website it stays a dedicated worker that dies with
+// its tab — the safer default where pages are served from a server.
+const shared = location.protocol === "chrome-extension:" && typeof SharedWorker !== "undefined";
+
+let worker: Channel;
+let onCrash: ((message: string) => void) | null = null;
+if (shared) {
+  const sw = new SharedWorker(new URL("./vault.worker.ts", import.meta.url), {
+    type: "module",
+    name: "sns-vault-core",
+  });
+  sw.onerror = (ev) => onCrash?.(ev.message || "vault worker crashed");
+  worker = sw.port;
+} else {
+  const w = new Worker(new URL("./vault.worker.ts", import.meta.url), {
+    type: "module",
+    name: "sns-vault-core",
+  });
+  w.onerror = (ev) => onCrash?.(ev.message || "vault worker crashed");
+  worker = w;
+}
 
 let nextRid = 1;
 const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
@@ -40,8 +66,8 @@ worker.onmessage = (ev: MessageEvent<Response | Event>) => {
   else p.reject(new Error(friendly(msg.error)));
 };
 
-worker.onerror = (ev) => {
-  const err = new Error(ev.message || "vault worker crashed");
+onCrash = (message) => {
+  const err = new Error(message);
   for (const p of pending.values()) p.reject(err);
   pending.clear();
 };

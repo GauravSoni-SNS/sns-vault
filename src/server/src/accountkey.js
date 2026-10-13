@@ -57,8 +57,12 @@ function refused() {
 export function normalizeLabel(raw) {
   if (typeof raw !== "string") throw fail(400, "invalid account name");
   const label = raw.trim().toLowerCase();
-  if (!/^[a-z0-9][a-z0-9._-]{2,63}$/.test(label)) {
-    throw fail(400, "an account name is 3-64 characters: letters, digits, dot, dash or underscore");
+  // An email address (the sign-in name since 2026-10-13), or an older account
+  // name made before that. 64 bytes at most: the core signs it with a one-byte length.
+  const legacyName = /^[a-z0-9][a-z0-9._-]{2,63}$/;
+  const email = /^[a-z0-9][a-z0-9._%+-]*@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+  if (label.length > 64 || !(legacyName.test(label) || email.test(label))) {
+    throw fail(400, "use your email address (64 characters at most)");
   }
   return label;
 }

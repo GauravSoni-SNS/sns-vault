@@ -1,4 +1,5 @@
 import { Icon, type IconName } from "./Icon";
+import { StaySafeChecklist } from "./StaySafe";
 
 // The Safety page: one plain list instead of a row of tabs.
 //
@@ -95,12 +96,12 @@ export function SafetyPanel({ onOpen, attention }: { onOpen: (place: SafetyPlace
     <div className="safety">
       <div className="page-head">
         <span className="eyebrow">Safety</span>
-        <h1>Keep your things safe</h1>
-        <p className="muted">Three things everyone should set up, and a few extras. Tap one to open it.</p>
+        <h1>Safety</h1>
+        <p className="muted">Three steps so you never lose anything, then a few extras.</p>
       </div>
 
-      <h2 className="safety-group">Everyone should do these</h2>
-      <ul className="safety-list">{ESSENTIALS.map(row)}</ul>
+      <h2 className="safety-group">3 steps so you never lose anything</h2>
+      <StaySafeChecklist onOpen={(place) => onOpen(place)} />
 
       <h2 className="safety-group">Extra protection</h2>
       <ul className="safety-list">{EXTRA.map(row)}</ul>

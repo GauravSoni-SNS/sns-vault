@@ -14,8 +14,12 @@ function render(v: PromptView | null) {
     void send({ t: "prompt:answer", answer: "not-now" });
     return;
   }
-  const dots = "•".repeat(Math.min(v.passwordLength, 12));
-  $("who").textContent = `${v.site} · ${v.username || "(no username)"} · ${dots}`;
+  const dots = "•".repeat(Math.min(v.passwordLength, 8));
+  const site = document.createElement("strong");
+  site.textContent = v.site;
+  const user = document.createElement("span");
+  user.textContent = `${v.username || "(no username)"} · ${dots}`;
+  $("who").replaceChildren(site, user);
   const note = $("note");
   const actions = $("actions");
   note.textContent = "";
@@ -28,12 +32,12 @@ function render(v: PromptView | null) {
       break;
     case "update":
       $("title").textContent = "Update the saved password?";
-      note.textContent = "You signed in with a different password than the one saved.";
+      note.textContent = "It's different from the one in your vault.";
       ($("save") as HTMLButtonElement).textContent = "Update";
       break;
     case "locked":
       $("title").textContent = "Save this login?";
-      note.textContent = v.message ?? "Your vault is locked. Press Save, then open it with your main password.";
+      note.textContent = v.message ?? "Your vault is locked — press Save, then open it.";
       break;
     case "saved":
       $("title").textContent = "Saved ✓";
