@@ -19,3 +19,6 @@ Thumbs.db
 # Server
 src/server/node_modules/
 src/server/.env.local
+
+# Local test notes (test accounts for the demo database)
+*.local.md

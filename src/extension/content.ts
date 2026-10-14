@@ -10,7 +10,41 @@
 
 import type { Captured, FillToBackground, FillToContent, ToBackground, ToContent } from "./messages";
 
-const send = (m: ToBackground) => chrome.runtime.sendMessage(m).catch(() => undefined);
+/**
+ * False once this copy of the script is orphaned: the extension was reloaded,
+ * updated or removed while the tab stayed open. Every call into chrome.runtime
+ * then throws "Extension context invalidated" — synchronously, so .catch() does
+ * not see it — which filled the extension's Errors page. An orphaned copy just
+ * goes quiet; the new copy takes over when the page is next loaded.
+ */
+const alive = () => {
+  try {
+    return Boolean(chrome.runtime?.id);
+  } catch {
+    return false;
+  }
+};
+
+function post(m: ToBackground | FillToBackground) {
+  if (!alive()) return;
+  try {
+    chrome.runtime.sendMessage(m).catch(() => undefined);
+  } catch {
+    /* orphaned between the check and the call */
+  }
+}
+
+/** An extension page to show inside a frame; null when this copy is orphaned. */
+function extensionUrl(path: string): string | null {
+  if (!alive()) return null;
+  try {
+    return chrome.runtime.getURL(path);
+  } catch {
+    return null;
+  }
+}
+
+const send = (m: ToBackground) => post(m);
 
 /**
  * The SNS Vault website itself (it carries <meta name="sns-vault" content="app">):
@@ -96,7 +130,12 @@ function showPrompt() {
   // Closed: page scripts get no handle on what is inside.
   const shadow = host.attachShadow({ mode: "closed" });
   const frame = document.createElement("iframe");
-  frame.src = chrome.runtime.getURL("prompt.html");
+  const promptUrl = extensionUrl("prompt.html");
+  if (!promptUrl) {
+    host = null;
+    return;
+  }
+  frame.src = promptUrl;
   frame.title = "SNS Vault";
   frame.style.cssText =
     "width: 360px; height: 204px; border: 0; border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.35); color-scheme: normal;";
@@ -148,20 +187,27 @@ function isNewPasswordField(i: HTMLInputElement): boolean {
   return scope.querySelectorAll('input[type="password"]').length >= 2 || /new|confirm|signup|sign-up|register|create/i.test(`${i.name} ${i.id}`);
 }
 
+/** A login or new-password field was entered or tapped: ask what to offer under it. */
+function offerFor(t: EventTarget | null, minGapMs: number) {
+  if (isVaultPage() || !(t instanceof HTMLInputElement) || !visible(t)) return;
+  const newPassword = isNewPasswordField(t);
+  if (!newPassword && !isLoginField(t)) return;
+  activeField = t;
+  // A new-password field already holding a value (typed or filled) needs no offer.
+  if (newPassword && t.value) return;
+  if (Date.now() - lastFocusAsk < minGapMs) return;
+  lastFocusAsk = Date.now();
+  const ask: FillToBackground = newPassword ? { t: "gen:focus", maxLength: t.maxLength } : { t: "fill:focus" };
+  post(ask);
+}
+
+document.addEventListener("focusin", (e) => offerFor(e.target, 1500), true);
+// Tapping a field that already has the cursor brings the card back (after it was
+// closed, or after unlocking in the vault) — focus alone would not fire again.
 document.addEventListener(
-  "focusin",
+  "click",
   (e) => {
-    const t = e.target;
-    if (isVaultPage() || !(t instanceof HTMLInputElement) || !visible(t)) return;
-    const newPassword = isNewPasswordField(t);
-    if (!newPassword && !isLoginField(t)) return;
-    activeField = t;
-    // A new-password field already holding a value (typed or filled) needs no offer.
-    if (newPassword && t.value) return;
-    if (Date.now() - lastFocusAsk < 1500) return;
-    lastFocusAsk = Date.now();
-    const ask: FillToBackground = newPassword ? { t: "gen:focus", maxLength: t.maxLength } : { t: "fill:focus" };
-    chrome.runtime.sendMessage(ask).catch(() => undefined);
+    if (!fillHost && e.target === document.activeElement) offerFor(e.target, 300);
   },
   true,
 );
@@ -188,17 +234,32 @@ function showFill() {
   fillHost.style.cssText = `all: initial; position: absolute; top: ${top}px; left: ${left}px; z-index: 2147483647;`;
   const shadow = fillHost.attachShadow({ mode: "closed" });
   const frame = document.createElement("iframe");
-  frame.src = chrome.runtime.getURL("fill.html");
+  const fillUrl = extensionUrl("fill.html");
+  if (!fillUrl) {
+    fillHost = null;
+    return;
+  }
+  frame.src = fillUrl;
   frame.title = "SNS Vault";
   frame.style.cssText =
     "width: 320px; height: 210px; border: 0; border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.3); color-scheme: normal;";
   shadow.appendChild(frame);
+  fillFrame = frame;
   document.documentElement.appendChild(fillHost);
+}
+
+let fillFrame: HTMLIFrameElement | null = null;
+
+/** The card says how tall its content is; keep it within reason. */
+function resizeFill(height: number) {
+  if (!fillFrame || !Number.isFinite(height)) return;
+  fillFrame.style.height = `${Math.round(Math.min(Math.max(height, 120), 420))}px`;
 }
 
 function hideFill() {
   fillHost?.remove();
   fillHost = null;
+  fillFrame = null;
 }
 
 /** Put a value into a field the way typing would, so the site's own scripts notice it. */
@@ -209,9 +270,14 @@ function setValue(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+/** Filled from the toolbar popup with no field picked yet: the page's visible password field. */
+function defaultField(): HTMLInputElement | null {
+  return [...document.querySelectorAll<HTMLInputElement>('input[type="password"]')].find(visible) ?? null;
+}
+
 function applyFill(username: string, password: string) {
-  const field = activeField;
-  if (!field?.isConnected) return;
+  const field = activeField?.isConnected ? activeField : defaultField();
+  if (!field) return;
   const scope: ParentNode = field.form ?? document;
   const pw = [...scope.querySelectorAll<HTMLInputElement>('input[type="password"]')].find(visible);
   if (pw) setValue(pw, password);
@@ -232,6 +298,7 @@ chrome.runtime.onMessage.addListener((m: FillToContent) => {
   if (m.t === "fill:show") showFill();
   if (m.t === "fill:hide") hideFill();
   if (m.t === "fill:apply") applyFill(m.username, m.password);
+  if (m.t === "fill:resize") resizeFill(m.height);
   if (m.t === "gen:apply") applyMade(m.password);
 });
 

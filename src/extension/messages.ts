@@ -40,7 +40,34 @@ export type ToBackground =
   | { t: "vault:handled"; tabId: number; ok: boolean; title?: string }
   | { t: "popup:open-vault" }
   | { t: "popup:status" }
-  | { t: "popup:save-made"; tabId: number };
+  | { t: "popup:save-made"; tabId: number }
+  /** The toolbar popup: everything it shows, in one answer. */
+  | { t: "popup:state" }
+  | { t: "popup:unlock"; passphrase: string }
+  | { t: "popup:confirm"; passphrase: string }
+  | { t: "popup:lock" }
+  | { t: "popup:search"; query: string }
+  /** Fill a login into the active tab (the page address is taken from the tab). */
+  | { t: "popup:fill"; tabId: number; id: string }
+  /** Copy a login's password to the clipboard, wiped again after 30 s. */
+  | { t: "popup:copy"; id: string }
+  | { t: "popup:add"; tabId: number; username: string; password: string }
+  /** The vault page asks: is a website waiting for "confirm it's you" before filling? */
+  | { t: "vault:confirm-get" }
+  /** The vault page: the person confirmed (ok) or cancelled. On ok the waiting login is filled in. */
+  | { t: "vault:confirm-done"; ok: boolean };
+
+/** Sent by the background to the vault page when a fill needs "confirm it's you". */
+export type ToVaultPage = { t: "vault:confirm-needed"; site: string };
+
+/** A fill waiting for "confirm it's you" in the vault (memory only, at most 2 minutes). */
+export interface ConfirmWait {
+  tabId: number;
+  id: string;
+  url: string;
+  site: string;
+  at: number;
+}
 
 export type ToContent = { t: "prompt:show" } | { t: "prompt:hide" };
 
@@ -48,7 +75,14 @@ export type ToVault =
   | { t: "vault:decide"; url: string; username: string; password: string }
   | { t: "vault:save"; url: string; username: string; password: string; updateId?: string }
   | { t: "vault:matches"; url: string }
-  | { t: "vault:fill"; id: string; url: string };
+  | { t: "vault:fill"; id: string; url: string }
+  /** Typed in the fill card (an extension frame). Never stored. */
+  | { t: "vault:unlock"; passphrase: string }
+  | { t: "vault:confirm"; passphrase: string }
+  | { t: "vault:status" }
+  | { t: "vault:lock" }
+  | { t: "vault:search"; query: string }
+  | { t: "vault:copy"; id: string };
 
 export interface Match {
   id: string;
@@ -66,9 +100,33 @@ export type VaultReply =
       lookalike?: string | null;
       username?: string;
       password?: string;
+      state?: VaultState;
     }
   | { ok: false; locked: true }
   | { ok: false; locked: false; error: string; confirm?: boolean };
+
+export interface VaultState {
+  /** A vault is stored in this browser (signed in here before). */
+  exists: boolean;
+  /** Signed in to the online copy, vault not downloaded yet. */
+  remoteAvailable: boolean;
+  unlocked: boolean;
+  email: string | null;
+}
+
+/** The toolbar popup's whole picture. Titles and usernames only — never a password. */
+export interface PopupState {
+  /** "none": not signed in in this browser yet; "starting": the vault did not answer. */
+  vault: "open" | "locked" | "none" | "starting";
+  email: string | null;
+  tab: { id: number; site: string } | null;
+  matches: Match[];
+  waiting: number;
+  made: Array<{ tabId: number; site: string }>;
+}
+
+/** A popup action's answer: done, an error to show, or "confirm it's you" first. */
+export type PopupReply = { ok: true } | { ok: false; error: string } | { ok: false; confirm: true } | { ok: false; locked: true };
 
 // ------------------------------------------------------------ filling
 
@@ -91,12 +149,20 @@ export type FillToBackground =
   | { t: "fill:close" }
   /** A new-password field got focus (sign-up or change-password form). */
   | { t: "gen:focus"; maxLength: number }
-  | { t: "gen:use" };
+  | { t: "gen:use" }
+  /** The main password typed in the card: unlock, or "confirm it's you". The reply is an error to show, or null. */
+  | { t: "fill:unlock"; passphrase: string }
+  | { t: "fill:confirm"; passphrase: string }
+  /** "+ Add a login" in the card. The reply is an error to show, or null. */
+  | { t: "fill:add"; username: string; password: string }
+  /** The card's content height, so the frame fits it. */
+  | { t: "fill:size"; height: number };
 
 export type FillToContent =
   | { t: "fill:show" }
   | { t: "fill:hide" }
   | { t: "fill:apply"; username: string; password: string }
+  | { t: "fill:resize"; height: number }
   | { t: "gen:apply"; password: string };
 
 /** A password the extension made for a sign-up form, kept so it is never lost (30 minutes, memory only). */

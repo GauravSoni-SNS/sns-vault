@@ -3,7 +3,7 @@
 //
 //   dist/vault/…      the SNS Vault app itself (same code as the website)
 //   dist/background.js, content.js, prompt.js, popup.js
-//   dist/manifest.json, prompt.html, prompt.css, popup.html, icons/
+//   dist/manifest.json, prompt.html, prompt.css, popup.html, popup.css, icons/
 //
 // Run: npm run build:extension   (the WebAssembly core must already be built:
 // npm run build, or node scripts/build-core.mjs)
@@ -73,7 +73,7 @@ for (const s of scripts) {
 }
 
 // 3. Static files.
-for (const f of ["manifest.json", "prompt.html", "prompt.css", "popup.html", "fill.html", "fill.css"]) cpSync(join(ext, f), join(out, f));
+for (const f of ["manifest.json", "prompt.html", "prompt.css", "popup.html", "popup.css", "fill.html", "fill.css"]) cpSync(join(ext, f), join(out, f));
 mkdirSync(join(out, "icons"));
 for (const f of ["favicon-32.png", "icon-192.png", "icon-512.png"]) cpSync(join(app, "public", f), join(out, "icons", f));
 

@@ -182,6 +182,22 @@ export async function remoteHeader(): Promise<{ header: Uint8Array; keyGeneratio
 }
 
 /**
+ * As remoteHeader, but tells "signed out" apart from "no vault": opening a
+ * vault must never say an account has no vault when the truth is that this
+ * browser's sign-in was not accepted.
+ */
+export async function remoteHeaderOrSignedOut(): Promise<{ header: Uint8Array; keyGeneration: number } | null | "signed-out"> {
+  try {
+    const v = await endpoints.getVault();
+    return { header: b64.decode(v.header), keyGeneration: v.keyGeneration };
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return "signed-out";
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+/**
  * Replace the server's copy of the vault header after a rotation or a
  * passphrase change.
  *
@@ -401,7 +417,11 @@ export async function syncOnce(opts: {
   const device = await integrity.deviceIdentity();
 
   // ---- 1. pull ----------------------------------------------------------
-  const since = await getCursor();
+  // No verified head and nothing confirmed: this device has never completed a
+  // sync, so a leftover cursor (the integrity store was cleared, the vault
+  // store was not) would hide objects the manifest names and raise a false V9.
+  // Pulling from the start is always safe — it only fetches more.
+  const since = head0 === null && stored.length === 0 ? 0 : await getCursor();
   const delta = await endpoints.pull(since);
 
   // Everything the server says changed, folded onto the baseline. Built before

@@ -57,8 +57,24 @@ export async function registerRoutes(app) {
   // its extension origin (always present on a cross-origin fetch), and only origins
   // on ALLOWED_ORIGINS get this far (app.js).
   const EXTENSION_ORIGIN = /^(chrome|moz|safari-web)-extension:\/\//;
-  const cookieNameFor = (req) =>
-    EXTENSION_ORIGIN.test(req.headers.origin ?? "") ? `${config.session.cookieName}_ext` : config.session.cookieName;
+  // A GET from an extension with host permission often carries no Origin at all
+  // (it skips CORS), so the extension also names itself. That header counts only
+  // when there is no Origin: a web page cannot drop its Origin from a fetch, and
+  // CORS refuses this header to every web origin (only content-type is allowed),
+  // so a page can never pass for the extension. Found 2026-10-14: without this,
+  // the extension signed in and every later GET looked signed out.
+  const fromExtension = (req) =>
+    EXTENSION_ORIGIN.test(req.headers.origin ?? "") || (!req.headers.origin && req.headers["x-sns-client"] === "extension");
+  const cookieNameFor = (req) => (fromExtension(req) ? `${config.session.cookieName}_ext` : config.session.cookieName);
+  // The extension is never "the same site" as this server, so a SameSite=Lax
+  // cookie is stored but never sent back: the extension signed in and then
+  // looked signed out ("this account has no vault"), found 2026-10-14. Its own
+  // cookie is SameSite=None (which requires Secure; browsers accept Secure
+  // cookies from http://127.0.0.1 and localhost). That opens no cross-site
+  // door: the server reads this cookie only on a request whose Origin is an
+  // extension on the allow-list, and a web page cannot claim that Origin.
+  const cookieAttrsFor = (req) =>
+    fromExtension(req) ? { sameSite: "none", secure: true } : { sameSite: "lax", secure: config.isProduction };
 
   /** Attach the session, if any. Routes decide whether they require one. */
   app.addHook("preHandler", async (req) => {
@@ -104,8 +120,7 @@ export async function registerRoutes(app) {
     reply.setCookie(cookieNameFor(reply.request), token, {
       path: "/",
       httpOnly: true,
-      sameSite: "lax",
-      secure: config.isProduction,
+      ...cookieAttrsFor(reply.request),
       maxAge: Math.floor(config.session.absoluteMs / 1000),
     });
   };
@@ -300,7 +315,7 @@ export async function registerRoutes(app) {
 
   app.post("/v1/auth/logout", async (req, reply) => {
     if (req.auth) await revokeSession(req.auth.sessionId);
-    reply.clearCookie(cookieNameFor(req), { path: "/" });
+    reply.clearCookie(cookieNameFor(req), { path: "/", httpOnly: true, ...cookieAttrsFor(req) });
     return { ok: true };
   });
 
@@ -308,7 +323,7 @@ export async function registerRoutes(app) {
     const { userId } = await requireAuth(req);
     await revokeAllSessions(userId);
     await audit(userId, null, "session.revoked_all", req.ipPrefix, req.uaClass);
-    reply.clearCookie(cookieNameFor(req), { path: "/" });
+    reply.clearCookie(cookieNameFor(req), { path: "/", httpOnly: true, ...cookieAttrsFor(req) });
     return { ok: true };
   });
 

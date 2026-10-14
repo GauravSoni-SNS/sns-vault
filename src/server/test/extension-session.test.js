@@ -32,10 +32,12 @@ after(async () => {
 });
 
 const json = (r) => JSON.parse(r.body);
-const cookies = (r) => {
+const rawCookies = (r) => {
   const raw = r.headers["set-cookie"];
-  return (Array.isArray(raw) ? raw : raw ? [raw] : []).map((c) => c.split(";")[0]);
+  return Array.isArray(raw) ? raw : raw ? [raw] : [];
 };
+const cookies = (r) => rawCookies(r).map((c) => c.split(";")[0]);
+let lastRaw = [];
 
 // Same message shape as accountkey.test.js (and core/src/identity.rs).
 const SIGN_DOMAIN = Buffer.from("sns_vault/v1/account-auth\0", "latin1");
@@ -62,6 +64,7 @@ async function registerFrom(origin) {
   });
   assert.equal(r.statusCode, 200, r.body);
   created.push(json(r).userId);
+  lastRaw = rawCookies(r);
   return cookies(r);
 }
 
@@ -74,6 +77,27 @@ describe("extension sessions", () => {
     assert.equal(set.length, 1);
     assert.match(set[0], /^sns_session_ext=/);
     assert.equal(await sessionOf(EXT, set[0]), true);
+  });
+
+  it("the extension's cookie is sent back cross-site (SameSite=None; Secure); the website's stays Lax", async () => {
+    // The extension is never the same site as the server: a Lax cookie would be
+    // stored and never sent, and the extension would look signed out.
+    await registerFrom(EXT);
+    assert.match(lastRaw[0], /SameSite=None/i);
+    assert.match(lastRaw[0], /;\s*Secure/i);
+    assert.match(lastRaw[0], /HttpOnly/i);
+    await registerFrom(WEB);
+    assert.match(lastRaw[0], /SameSite=Lax/i);
+  });
+
+  it("an extension GET without an Origin still uses the extension's session when it names itself", async () => {
+    const ext = (await registerFrom(EXT))[0];
+    const noOrigin = async (headers) =>
+      json(await app.inject({ method: "GET", url: "/v1/auth/session", headers: { cookie: ext, ...headers } })).authenticated;
+    assert.equal(await noOrigin({ "x-sns-client": "extension" }), true);
+    // Without the header, or with a web Origin next to it, it is not the extension.
+    assert.equal(await noOrigin({}), false);
+    assert.equal(await noOrigin({ origin: WEB, "x-sns-client": "extension" }), false);
   });
 
   it("a sign-in from the website sets the website's cookie", async () => {

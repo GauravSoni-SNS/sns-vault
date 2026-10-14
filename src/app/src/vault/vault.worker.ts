@@ -876,7 +876,7 @@ const handlers: { [M in Method]: Handler<M> } = {
       // way to be wrong.
       let remote;
       try {
-        remote = await sync.remoteHeader();
+        remote = await sync.remoteHeaderOrSignedOut();
       } catch (e) {
         passphrase.fill(0);
         const why = e instanceof Error ? e.message : String(e);
@@ -884,6 +884,10 @@ const handlers: { [M in Method]: Handler<M> } = {
           `nothing is stored in this browser and the server could not be reached to fetch your vault (${why}). ` +
             "Your vault has not been lost — try again shortly.",
         );
+      }
+      if (remote === "signed-out") {
+        passphrase.fill(0);
+        throw new Error("You're signed out of your online copy. Sign in again with your email and main password.");
       }
       if (remote) {
         header = remote.header;
@@ -949,6 +953,11 @@ const handlers: { [M in Method]: Handler<M> } = {
     spare.fill(0);
 
     vault = v;
+    // Opened from the extension's login card: a vault tab showing "locked" opens too.
+    emit({ event: "unlocked" });
+    // The main password was typed just now: that is "confirm it's you" already.
+    // Without this, filling a login right after unlocking asked for it again.
+    presenceUntil = Date.now() + presence.graceMs;
     startTicker();
 
     if (adopted) {
@@ -1071,6 +1080,10 @@ const handlers: { [M in Method]: Handler<M> } = {
     return { ...view, dual: info?.dual ?? false };
   },
 
+  async accountLabel() {
+    return rememberedAccountName();
+  },
+
   reveal({ id }) {
     const v = requireVault();
     if (presence.enabled && Date.now() > presenceUntil) throw new Error(PRESENCE_REQUIRED);
@@ -1135,20 +1148,25 @@ const handlers: { [M in Method]: Handler<M> } = {
   /** Save a login caught on a website: a new item, or a new password on an existing one. */
   async loginSave({ url, username, password, updateId }) {
     const v = requireVault();
+    let saved;
     if (updateId) {
       const view = v.view(updateId) as RecordView;
       if (view.guarded) throw new Error("This login is protected by your second device. Change it in the vault.");
-      return handlers.save({
+      saved = await handlers.save({
         id: updateId,
         input: { title: view.title, username: view.username, password, url: view.url, notes: view.notes, tags: view.tags },
       });
+    } else {
+      const site = siteOf(url);
+      if (!site) throw new Error("That isn't a website address.");
+      saved = await handlers.save({
+        id: undefined,
+        input: { title: titleFor(site), username, password, url: `${site.scheme}//${site.host}`, notes: "", tags: [] },
+      });
     }
-    const site = siteOf(url);
-    if (!site) throw new Error("That isn't a website address.");
-    return handlers.save({
-      id: undefined,
-      input: { title: titleFor(site), username, password, url: `${site.scheme}//${site.host}`, notes: "", tags: [] },
-    });
+    // Saved from a website (the extension's card or prompt): an open vault tab shows it now, not at the next sync.
+    emit({ event: "changed" });
+    return saved;
   },
 
   async remove({ id }) {

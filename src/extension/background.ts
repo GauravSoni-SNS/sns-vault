@@ -13,15 +13,19 @@ import { lengthFor, strongPassword } from "../app/src/vault/strongPassword";
 import {
   type Answer,
   type Captured,
+  type ConfirmWait,
   type FillToBackground,
   type FillView,
   MADE_TTL_MS,
   type Made,
   PENDING_TTL_MS,
   type Pending,
+  type PopupReply,
+  type PopupState,
   type PromptView,
   type ToBackground,
   type ToVault,
+  type ToVaultPage,
   VAULT_PAGE,
   type VaultReply,
 } from "./messages";
@@ -100,8 +104,8 @@ function ensureKeepalive(): Promise<void> {
     await chrome.offscreen
       .createDocument({
         url: KEEPALIVE_PAGE,
-        reasons: ["WORKERS"],
-        justification: "Keeps your open SNS Vault running while its tab is refreshed or closed.",
+        reasons: ["WORKERS", "CLIPBOARD"],
+        justification: "Keeps your open SNS Vault running while its tab is refreshed or closed, and copies a password you ask for (wiped after 30 seconds).",
       })
       .catch(() => undefined); // already open (a race with another call)
   })().finally(() => {
@@ -115,15 +119,26 @@ void ensureKeepalive();
 // ------------------------------------------------------------ talking to the vault
 
 /** Ask the vault (through its background page). A locked or unopened vault counts as locked. */
-async function askVault(m: ToVault): Promise<VaultReply> {
-  await ensureKeepalive();
-  try {
-    const r = await chrome.runtime.sendMessage<VaultReply | undefined>(m);
-    return r ?? { ok: false, locked: true };
-  } catch {
-    return { ok: false, locked: true };
-  }
+async function askVault(m: ToVault, waitMs = VAULT_ANSWER_MS): Promise<VaultReply> {
+  const locked: VaultReply = { ok: false, locked: true };
+  // A vault page that never answers (still starting, or failed to start) must
+  // not swallow the question: treat it as locked, so the card still appears.
+  const late = new Promise<VaultReply>((done) => setTimeout(() => done(locked), waitMs));
+  const asked = (async () => {
+    await ensureKeepalive();
+    try {
+      const r = await chrome.runtime.sendMessage<VaultReply | undefined>(m);
+      return r ?? locked;
+    } catch {
+      return locked;
+    }
+  })();
+  return Promise.race([asked, late]);
 }
+
+const VAULT_ANSWER_MS = 4_000;
+/** Unlocking runs the slow password check on purpose (and may ask the server): give it time. */
+const VAULT_UNLOCK_MS = 60_000;
 
 async function openVault() {
   const url = chrome.runtime.getURL(VAULT_PAGE);
@@ -269,7 +284,8 @@ async function onFillFocus(tabId: number, url: string) {
   let view: FillView | null = null;
   if (!r.ok) view = r.locked ? { kind: "locked", site } : null;
   else if (r.lookalike) view = { kind: "lookalike", site, imitates: r.lookalike };
-  else if (r.matches && r.matches.length > 0) view = { kind: "matches", site, matches: r.matches.slice(0, 6) };
+  // No saved login yet still shows the card: it offers "+ Add a login".
+  else view = { kind: "matches", site, matches: (r.matches ?? []).slice(0, 6) };
   if (!view) return hideFill(tabId);
   await putFill(tabId, url, view);
   await showFill(tabId);
@@ -291,9 +307,128 @@ async function onFillChoose(tabId: number, id: string) {
   }
   if (!r.ok && r.confirm) {
     await putFill(tabId, f.url, { kind: "confirm", site });
-    return openVault();
+    // Remember what was asked: the card asks for the main password right here
+    // (or, if the person prefers, the vault tab does), and the login is filled
+    // in straight after either way.
+    await chrome.storage.session.set({ [CONFIRM_KEY]: { tabId, id, url: f.url, site, at: Date.now() } satisfies ConfirmWait });
+    return;
   }
   await putFill(tabId, f.url, { kind: "error", site, message: !r.ok ? r.error : "Couldn't fill it." });
+}
+
+// ------------------------------------------------------------ the main password, typed in the card
+
+// The card is an extension page in a frame: the website cannot read what is
+// typed there. The password passes through here to the vault page and is not
+// kept anywhere: not in storage, not in a variable after the call.
+
+/** Unlock from the card, then show this site's logins. Returns an error to show, or null. */
+async function onFillUnlock(tabId: number, passphrase: string): Promise<string | null> {
+  const f = await getFill(tabId);
+  if (!f) return null;
+  const r = await askVault({ t: "vault:unlock", passphrase }, VAULT_UNLOCK_MS);
+  if (!r.ok) return r.locked ? "Your vault didn't answer. Open it instead." : r.error;
+  await onFillFocus(tabId, f.url);
+  return null;
+}
+
+/** "Confirm it's you" from the card, then fill the login that was waiting. */
+async function onFillConfirm(tabId: number, passphrase: string): Promise<string | null> {
+  const r = await askVault({ t: "vault:confirm", passphrase }, VAULT_UNLOCK_MS);
+  if (!r.ok) return r.locked ? "Your vault is locked. Open it instead." : r.error;
+  const c = await getConfirmWait();
+  if (c && c.tabId === tabId) await onConfirmDone(true);
+  else await hideFill(tabId);
+  return null;
+}
+
+/** "+ Add a login" from the card: save it, then put it into the site's fields. */
+async function onFillAdd(tabId: number, username: string, password: string): Promise<string | null> {
+  const f = await getFill(tabId);
+  if (!f || !password) return null;
+  const r = await askVault({ t: "vault:save", url: f.url, username, password });
+  if (!r.ok) return r.locked ? "Your vault is locked. Unlock it first." : r.error;
+  await hideFill(tabId);
+  await chrome.tabs.sendMessage(tabId, { t: "fill:apply", username, password }).catch(() => undefined);
+  return null;
+}
+
+// ------------------------------------------------------------ "confirm it's you" before filling
+
+const CONFIRM_KEY = "confirm";
+
+async function getConfirmWait(): Promise<ConfirmWait | null> {
+  const c = (await chrome.storage.session.get(CONFIRM_KEY))[CONFIRM_KEY] as ConfirmWait | undefined;
+  if (!c) return null;
+  if (Date.now() - c.at > PENDING_TTL_MS) {
+    await chrome.storage.session.remove(CONFIRM_KEY);
+    return null;
+  }
+  return c;
+}
+
+/** The person confirmed in the vault: fill the waiting login in and take them back to the site. */
+async function onConfirmDone(ok: boolean) {
+  const c = await getConfirmWait();
+  await chrome.storage.session.remove(CONFIRM_KEY);
+  if (!c) return;
+  if (!ok) return hideFill(c.tabId);
+  const r = await askVault({ t: "vault:fill", id: c.id, url: c.url });
+  if (r.ok && r.password !== undefined) {
+    await hideFill(c.tabId);
+    await chrome.tabs.sendMessage(c.tabId, { t: "fill:apply", username: r.username ?? "", password: r.password }).catch(() => undefined);
+    const tab = await chrome.tabs.update(c.tabId, { active: true }).catch(() => undefined);
+    if (tab?.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
+    return;
+  }
+  await putFill(c.tabId, c.url, { kind: "error", site: c.site, message: "Couldn't fill it. Tap the field to try again." });
+}
+
+// ------------------------------------------------------------ the toolbar popup
+
+async function activeTab(): Promise<{ id: number; url: string; site: string } | null> {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const site = tab?.url ? siteOf(tab.url)?.site : undefined;
+  return tab?.id !== undefined && tab.url && site ? { id: tab.id, url: tab.url, site } : null;
+}
+
+async function popupState(): Promise<PopupState> {
+  const tab = await activeTab();
+  const made = (await allMade()).sort((a, b) => b.at - a.at).map((x) => ({ tabId: x.tabId, site: siteOf(x.url)?.site ?? "" }));
+  const base = { tab: tab && { id: tab.id, site: tab.site }, waiting: (await allPending()).length, made, matches: [] };
+  const r = await askVault({ t: "vault:status" });
+  if (!r.ok || !r.state) return { ...base, vault: "starting", email: null };
+  const s = r.state;
+  if (!s.unlocked) return { ...base, vault: s.exists || s.remoteAvailable ? "locked" : "none", email: null };
+  let matches: PopupState["matches"] = [];
+  if (tab) {
+    const m = await askVault({ t: "vault:matches", url: tab.url });
+    if (m.ok) matches = (m.matches ?? []).slice(0, 6);
+  }
+  return { ...base, vault: "open", email: s.email, matches };
+}
+
+const toPopup = (r: VaultReply): PopupReply =>
+  r.ok ? { ok: true } : r.locked ? { ok: false, locked: true } : r.confirm ? { ok: false, confirm: true } : { ok: false, error: r.error };
+
+/** Fill a login into a tab from the popup. The tab's own address decides the site, as for the card. */
+async function popupFill(tabId: number, id: string): Promise<PopupReply> {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab?.url) return { ok: false, error: "That tab is gone." };
+  const r = await askVault({ t: "vault:fill", id, url: tab.url });
+  if (r.ok && r.password !== undefined) {
+    const sent = await chrome.tabs
+      .sendMessage(tabId, { t: "fill:apply", username: r.username ?? "", password: r.password })
+      .then(() => true, () => false);
+    return sent ? { ok: true } : { ok: false, error: "Reload the page, then try again." };
+  }
+  return toPopup(r);
+}
+
+async function popupAdd(tabId: number, username: string, password: string): Promise<PopupReply> {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab?.url || !siteOf(tab.url)) return { ok: false, error: "Open the website first." };
+  return toPopup(await askVault({ t: "vault:save", url: tab.url, username, password }));
 }
 
 chrome.runtime.onMessage.addListener((m: ToBackground | FillToBackground, sender, reply) => {
@@ -313,8 +448,25 @@ chrome.runtime.onMessage.addListener((m: ToBackground | FillToBackground, sender
         // Only the fill list (an extension frame) may choose — never the web page.
         if (tabId !== undefined && fromExtension) await onFillChoose(tabId, m.id);
         return undefined;
-      case "fill:open-vault":
-        if (fromExtension) await openVault();
+      case "fill:open-vault": {
+        if (!fromExtension) return undefined;
+        await openVault();
+        // A fill waiting for "confirm it's you": the vault tab asks instead of the card.
+        const c = await getConfirmWait();
+        if (c) await chrome.runtime.sendMessage({ t: "vault:confirm-needed", site: c.site } satisfies ToVaultPage).catch(() => undefined);
+        return undefined;
+      }
+      case "fill:unlock":
+        if (tabId === undefined || !fromExtension) return null;
+        return onFillUnlock(tabId, m.passphrase);
+      case "fill:confirm":
+        if (tabId === undefined || !fromExtension) return null;
+        return onFillConfirm(tabId, m.passphrase);
+      case "fill:add":
+        if (tabId === undefined || !fromExtension) return null;
+        return onFillAdd(tabId, m.username, m.password);
+      case "fill:size":
+        if (tabId !== undefined && fromExtension) await chrome.tabs.sendMessage(tabId, { t: "fill:resize", height: m.height }).catch(() => undefined);
         return undefined;
       case "fill:close":
         if (tabId !== undefined) await hideFill(tabId);
@@ -357,6 +509,31 @@ chrome.runtime.onMessage.addListener((m: ToBackground | FillToBackground, sender
         await show(m.tabId);
         return undefined;
       }
+      case "vault:confirm-get":
+        if (!fromExtension) return null;
+        return (await getConfirmWait())?.site ?? null;
+      case "vault:confirm-done":
+        if (fromExtension) await onConfirmDone(m.ok);
+        return undefined;
+      case "popup:state":
+        return fromExtension ? popupState() : null;
+      case "popup:unlock":
+        return fromExtension ? toPopup(await askVault({ t: "vault:unlock", passphrase: m.passphrase }, VAULT_UNLOCK_MS)) : null;
+      case "popup:confirm":
+        return fromExtension ? toPopup(await askVault({ t: "vault:confirm", passphrase: m.passphrase }, VAULT_UNLOCK_MS)) : null;
+      case "popup:lock":
+        return fromExtension ? toPopup(await askVault({ t: "vault:lock" })) : null;
+      case "popup:search": {
+        if (!fromExtension) return null;
+        const r = await askVault({ t: "vault:search", query: m.query });
+        return r.ok ? (r.matches ?? []) : [];
+      }
+      case "popup:fill":
+        return fromExtension ? popupFill(m.tabId, m.id) : null;
+      case "popup:copy":
+        return fromExtension ? toPopup(await askVault({ t: "vault:copy", id: m.id })) : null;
+      case "popup:add":
+        return fromExtension ? popupAdd(m.tabId, m.username, m.password) : null;
       case "popup:open-vault":
         await openVault();
         return undefined;

@@ -1,0 +1,217 @@
+/* The toolbar popup. Colours and buttons come from prompt.css. */
+main {
+  width: 340px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+main > * {
+  margin: 0;
+}
+header .small {
+  margin-left: auto;
+  padding: 4px 12px;
+  font-size: 13px;
+}
+.who {
+  color: var(--muted);
+  font-size: 13px;
+  word-break: break-all;
+}
+.who:empty {
+  display: none;
+}
+.state[hidden],
+[hidden] {
+  display: none !important;
+}
+.state {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.state h1 {
+  margin: 0;
+}
+.label {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.label:empty {
+  display: none;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+}
+.search:focus-within {
+  outline: 2px solid var(--brass);
+  border-color: transparent;
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+}
+.logins {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+.logins li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.logins li.none {
+  color: var(--muted);
+  border-style: dashed;
+}
+.who-line {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.who-line strong,
+.who-line small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.who-line small {
+  color: var(--muted);
+}
+.logins button {
+  padding: 6px 12px;
+}
+.logins button.icon {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.quick {
+  text-align: left;
+  padding: 9px 12px;
+  border-radius: 10px;
+}
+.wide {
+  width: 100%;
+  padding: 10px 14px;
+  font-size: 15px;
+}
+.row {
+  display: flex;
+  gap: 8px;
+}
+.pw-form,
+.add-form,
+.gen {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pw-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pw-form input,
+.add-form input {
+  font: inherit;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+}
+.pw-form input:focus,
+.add-form input:focus {
+  outline: 2px solid var(--brass);
+  border-color: transparent;
+}
+.pw-row {
+  display: flex;
+  gap: 6px;
+}
+.pw-row input {
+  flex: 1;
+  min-width: 0;
+}
+.pw-row button {
+  white-space: nowrap;
+  font-size: 12px;
+  padding: 6px 10px;
+}
+.mono,
+.made {
+  font-family: "Cascadia Mono", "SF Mono", Consolas, ui-monospace, monospace;
+  letter-spacing: 0.03em;
+}
+.made {
+  display: block;
+  padding: 9px 10px;
+  border: 1px dashed var(--brass);
+  border-radius: 8px;
+  word-break: break-all;
+  user-select: all;
+}
+.error {
+  margin: 0;
+  color: #b23b2e;
+  font-size: 12px;
+}
+.waiting {
+  font-size: 13px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--brass);
+}
+.made-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+.toast {
+  font-size: 13px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--on-ink);
+}
+@media (prefers-color-scheme: dark) {
+  .error {
+    color: #f08a7c;
+  }
+}

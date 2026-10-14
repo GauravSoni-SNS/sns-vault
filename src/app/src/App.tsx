@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Banner } from "./components/Banner";
 import { IntegrityAlert } from "./components/IntegrityAlert";
 import { BackupPanel } from "./components/BackupPanel";
@@ -15,6 +15,7 @@ import { startActivityReporting } from "./vault/activity";
 import { call, onEvent } from "./vault/client";
 import { clearOnLock } from "./vault/clipboard";
 import { armForThisTab, forgetThisTab, resumeThisTab } from "./vault/resume";
+import { inExtension } from "./vault/extension-bridge";
 import type { LockReason, Status, UnlockInfo } from "./vault/protocol";
 import { loadLockPolicy, loadPresencePolicy } from "./vault/settings";
 
@@ -45,6 +46,8 @@ type Phase =
 export function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "booting" });
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
   const [lockWarningMs, setLockWarningMs] = useState(0);
 
 
@@ -105,6 +108,12 @@ export function App() {
         setPhase({ kind: "locked", reason: e.reason });
       } else if (e.event === "lockWarning") {
         setLockWarningMs(e.msRemaining);
+      } else if (e.event === "unlocked" && inExtension) {
+        // Opened elsewhere (the extension's login card). A tab still on the locked
+        // screen follows; the tab that did the unlocking is already on its way.
+        setTimeout(() => {
+          if (phaseRef.current.kind === "locked") void refresh();
+        }, 400);
       }
     });
     return () => {

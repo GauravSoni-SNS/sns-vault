@@ -63,6 +63,8 @@ function registrable(host: string): string {
 
 /** A readable title for a new login, e.g. `accounts.google.com` → "Google". */
 export function titleFor(site: Site): string {
+  // An address like 127.0.0.1 has no name to take the first part of.
+  if (/^[\d.]+$|:/.test(site.site)) return site.site;
   const first = site.site.split(".")[0] ?? site.site;
   return first.charAt(0).toUpperCase() + first.slice(1);
 }

@@ -4,22 +4,93 @@
     <meta charset="UTF-8" />
     <title>SNS Vault</title>
     <link rel="stylesheet" href="prompt.css" />
-    <style>
-      main { min-height: 0; width: 300px; }
-    </style>
+    <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
     <main>
       <header>
         <img src="icons/favicon-32.png" alt="" width="20" height="20" />
         <strong>SNS Vault</strong>
+        <button id="lock" type="button" class="small" hidden>Lock</button>
       </header>
-      <h1>Your private vault</h1>
-      <p class="note" id="status">When you sign in on a website, SNS Vault asks whether to save the login.</p>
+      <p id="who" class="who"></p>
+
+      <!-- One of these is shown at a time (popup.ts). -->
+      <section id="loading" class="state"><p class="note">Opening…</p></section>
+
+      <section id="none" class="state" hidden>
+        <h1>Sign in to start</h1>
+        <p class="note">Sign in once with your email and main password. After that, SNS Vault offers to save and fill your logins on every site.</p>
+      </section>
+
+      <section id="locked" class="state" hidden>
+        <h1>Your vault is locked</h1>
+        <form id="unlock-form" class="pw-form">
+          <label>Main password <input id="unlock-pw" type="password" autocomplete="current-password" required /></label>
+          <p id="unlock-error" class="error" hidden></p>
+          <button id="unlock-go" type="submit" class="primary wide">Unlock</button>
+        </form>
+      </section>
+
+      <section id="confirm" class="state" hidden>
+        <h1>Confirm it's you</h1>
+        <p class="note">Type your main password to see or fill a password. It is asked again after a few minutes.</p>
+        <form id="confirm-form" class="pw-form">
+          <label>Main password <input id="confirm-pw" type="password" autocomplete="current-password" required /></label>
+          <p id="confirm-error" class="error" hidden></p>
+          <div class="row">
+            <button id="confirm-go" type="submit" class="primary">Confirm</button>
+            <button id="confirm-cancel" type="button">Cancel</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="open" class="state" hidden>
+        <label class="search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          <input id="search" type="search" placeholder="Search your vault" aria-label="Search your vault" autocomplete="off" />
+        </label>
+
+        <div id="results" hidden>
+          <p class="label">SEARCH RESULTS</p>
+          <ul id="results-list" class="logins"></ul>
+        </div>
+
+        <div id="here">
+          <p id="here-label" class="label"></p>
+          <ul id="here-list" class="logins"></ul>
+          <p id="here-empty" class="note" hidden></p>
+        </div>
+
+        <p class="label">QUICK</p>
+        <button id="add-open" type="button" class="quick">+ Save a new login</button>
+        <form id="add-form" class="add-form" hidden>
+          <input id="add-user" type="text" autocomplete="off" placeholder="Email or username" aria-label="Email or username" />
+          <div class="pw-row">
+            <input id="add-pw" type="text" autocomplete="off" spellcheck="false" class="mono" placeholder="Password" aria-label="Password" />
+            <button id="add-make" type="button">Make a strong one</button>
+          </div>
+          <p id="add-error" class="error" hidden></p>
+          <div class="row">
+            <button type="submit" class="primary">Save</button>
+            <button id="add-cancel" type="button">Cancel</button>
+          </div>
+        </form>
+        <button id="gen-open" type="button" class="quick">Make a strong password</button>
+        <div id="gen" class="gen" hidden>
+          <code id="gen-pw" class="made"></code>
+          <div class="row">
+            <button id="gen-copy" type="button" class="primary">Copy</button>
+            <button id="gen-again" type="button">Another one</button>
+          </div>
+        </div>
+      </section>
+
+      <div id="waiting" class="waiting" hidden></div>
       <div id="made" class="made-list" hidden></div>
-      <div class="actions">
-        <button id="open" type="button" class="primary">Open my vault</button>
-      </div>
+
+      <p id="toast" class="toast" role="status" hidden></p>
+      <button id="open-vault" type="button" class="primary wide">Open full vault</button>
     </main>
     <script type="module" src="popup.js"></script>
   </body>

@@ -6,7 +6,18 @@
 import type { Answer, PromptView, ToBackground } from "./messages";
 
 const $ = (id: string) => document.getElementById(id)!;
-const send = <T>(m: ToBackground) => chrome.runtime.sendMessage<T>(m);
+/**
+ * Ask the background. Never throws: a frame or popup left open while the
+ * extension is reloaded is orphaned, and every call then fails ("Extension
+ * context invalidated") — it answers null and the frame just goes quiet.
+ */
+const send = <T>(m: ToBackground): Promise<T | null> => {
+  try {
+    return chrome.runtime.sendMessage<T>(m).catch(() => null);
+  } catch {
+    return Promise.resolve(null);
+  }
+};
 
 function render(v: PromptView | null) {
   if (!v) {

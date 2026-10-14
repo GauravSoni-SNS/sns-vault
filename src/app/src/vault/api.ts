@@ -32,7 +32,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       // Cookies are the session; they are HttpOnly and set by the server.
       // Same-origin on the website; the extension's own cookie in the extension.
       credentials: CROSS_ORIGIN ? "include" : "same-origin",
-      headers: body === undefined ? {} : { "content-type": "application/json" },
+      headers: {
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+        // The extension's requests may carry no Origin (host permission skips
+        // CORS); this tells the server to use the extension's own session.
+        ...(CROSS_ORIGIN ? { "x-sns-client": "extension" } : {}),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {

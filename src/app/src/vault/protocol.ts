@@ -251,6 +251,8 @@ export interface Api {
   visibility: [{ hidden: boolean }, void];
   setLockPolicy: [{ policy: LockPolicy }, void];
   search: [{ query: string }, Summary[]];
+  /** The email (account name) this vault's online copy is under, once open; null if none. */
+  accountLabel: [void, string | null];
   view: [{ id: string }, RecordView];
   reveal: [{ id: string }, string];
   save: [{ id?: string; input: RecordInput }, { id: string; revision: number }];
@@ -492,7 +494,9 @@ export type Event =
   /** Progress of a guarded reveal. Carries the digits to show — never a secret. */
   | { event: "revealStatus"; status: RevealStatus }
   /** A sync brought in changes from another device: lists on screen should be read again. */
-  | { event: "changed" };
+  | { event: "changed" }
+  /** The vault was opened somewhere else (the extension's login card): a locked screen should open too. */
+  | { event: "unlocked" };
 
 export function isEvent(m: Response | Event): m is Event {
   return "event" in m;

@@ -19,7 +19,7 @@ import { SecuritySettings } from "../components/SecuritySettings";
 import { SyncPanel } from "../components/SyncPanel";
 import { TwoStepCard } from "../components/TwoStepCard";
 import { call, onEvent } from "../vault/client";
-import { finishPendingSaves, onFillConfirmNeeded } from "../vault/extension-bridge";
+import { fillConfirmDone, finishPendingSaves, onFillConfirmNeeded } from "../vault/extension-bridge";
 import { type FileSummary, PRESENCE_REQUIRED, type RecordInput, type RecordView, type Summary, type UnlockInfo } from "../vault/protocol";
 
 // The unlocked vault.
@@ -366,9 +366,13 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
               reason={`${fillConfirm} wants to fill in your login. Confirm it's you first.`}
               onConfirmed={() => {
                 setFillConfirm(null);
-                setSavedNote(`Done — go back to ${fillConfirm} and tap Fill again.`);
+                fillConfirmDone(true);
+                setSavedNote(`Done — your login is being filled in on ${fillConfirm}.`);
               }}
-              onCancel={() => setFillConfirm(null)}
+              onCancel={() => {
+                setFillConfirm(null);
+                fillConfirmDone(false);
+              }}
             />
           </div>
         )}

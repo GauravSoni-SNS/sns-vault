@@ -30,12 +30,13 @@ declare namespace chrome {
       windowId?: number;
     }
     function sendMessage<T = unknown>(tabId: number, message: unknown): Promise<T>;
-    function query(q: { url?: string | string[]; active?: boolean; currentWindow?: boolean }): Promise<Tab[]>;
+    function query(q: { url?: string | string[]; active?: boolean; currentWindow?: boolean; lastFocusedWindow?: boolean }): Promise<Tab[]>;
+    function get(tabId: number): Promise<Tab>;
     function create(p: { url: string; active?: boolean }): Promise<Tab>;
     function update(tabId: number, p: { active?: boolean }): Promise<Tab>;
     const onRemoved: { addListener(cb: (tabId: number) => void): void };
   }
-  /** A hidden extension page; used here only to keep the shared vault worker running. */
+  /** A hidden extension page: keeps the shared vault worker running, and copies to the clipboard. */
   namespace offscreen {
     function createDocument(p: { url: string; reasons: string[]; justification: string }): Promise<void>;
   }

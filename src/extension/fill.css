@@ -109,3 +109,79 @@ main {
   flex-direction: row;
   padding: 5px 14px;
 }
+
+/* Forms inside the card: main password (unlock / confirm) and "+ Add a login". */
+.matches:has(form) {
+  max-height: none;
+  overflow: visible;
+}
+.matches > li > button.add-login {
+  flex-direction: row;
+  justify-content: center;
+  border-style: dashed;
+  color: var(--brass);
+  font-weight: 600;
+}
+.pw-form,
+.add-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pw-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pw-form input,
+.add-form input {
+  font: inherit;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+}
+.pw-form input:focus,
+.add-form input:focus {
+  outline: 2px solid var(--brass);
+  outline-offset: 0;
+  border-color: transparent;
+}
+.add-form .mono {
+  font-family: "Cascadia Mono", "SF Mono", Consolas, ui-monospace, monospace;
+  letter-spacing: 0.03em;
+}
+.pw-row {
+  display: flex;
+  gap: 6px;
+}
+.pw-row input {
+  flex: 1;
+  min-width: 0;
+}
+.pw-row button {
+  white-space: nowrap;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.pw-form .actions,
+.add-form .actions {
+  margin-top: 2px;
+}
+.error {
+  margin: 0;
+  color: #b23b2e;
+  font-size: 12px;
+}
+.error[hidden] {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  .error {
+    color: #f08a7c;
+  }
+}
