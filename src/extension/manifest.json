@@ -51,7 +51,9 @@
         "prompt.css",
         "fill.html",
         "fill.js",
-        "fill.css"
+        "fill.css",
+        "fonts/inter-latin-wght-normal.woff2",
+        "fonts/inter-latin-wght-italic.woff2"
       ],
       "matches": [
         "https://*/*",

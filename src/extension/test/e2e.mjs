@@ -475,7 +475,7 @@ await step("17c deleting a login reaches the online copy", async () => {
     .then((r) => r.json()).then((d) => (d.records ?? []).find((r) => String(r.id).toLowerCase().replace(/-/g, "") === ${JSON.stringify(flat(id))}))
     .then((r) => r && r.is_tombstone)`;
   try {
-    await waitFor(vault.sid, onServer, 90000, "tombstone on the server");
+    await waitFor(vault.sid, onServer, 150000, "tombstone on the server"); // a minute between syncs, plus one retry if another device published first
   } catch (e) {
     const all = await evalIn(vault.sid, `fetch("http://127.0.0.1:8787/v1/sync?since=0", { credentials: "include", headers: { "x-sns-client": "extension" } }).then((r) => r.json()).then((d) => JSON.stringify((d.records ?? []).map((r) => [String(r.id).slice(0, 8), r.revision, r.is_tombstone])))`).catch((x) => x.message);
     const alarm = await evalIn(vault.sid, `document.querySelector("details") ? (document.querySelector("details").open = true, document.body.innerText.slice(0, 500)) : "no alarm"`).catch((x) => x.message);
@@ -495,6 +495,42 @@ await step("17d Team: the organisation screen works in the extension", async () 
   );
   if (!(await evalIn(vault.sid, `document.body.innerText.includes("Have an invitation?")`))) throw new Error("no paste-an-invitation box");
   return `shows: ${shown}`;
+});
+
+await step("17e a shared password is offered and filled on its site", async () => {
+  const SHARED_USER = `shared-${RUN}`;
+  // Through the vault's own Team screen: open (or create) a shared vault and save a login for the practice site in it.
+  await evalIn(vault.sid, `[...document.querySelectorAll("button.rail-item")].find((b) => b.textContent.includes("Team")).click(); true`);
+  await waitFor(vault.sid, `document.body.innerText.includes("Shared vaults")`, 20000, "shared vaults card");
+  const hasOne = await waitFor(
+    vault.sid,
+    `(() => { const b = [...document.querySelectorAll(".org-people li")].find((l) => /password/.test(l.innerText) && l.querySelector("button")); if (b) return "yes"; return document.querySelector('input[aria-label="New shared vault name"]') ? "no" : ""; })()`,
+    20000,
+    "shared vault list",
+  );
+  if (hasOne === "no") {
+    await evalIn(vault.sid, `__set(document.querySelector('input[aria-label="New shared vault name"]'), "E2E shared"); [...document.querySelectorAll("button")].find((b) => b.textContent.includes("Create shared vault")).click(); true`);
+  } else {
+    await evalIn(vault.sid, `[...document.querySelectorAll(".org-people li")].find((l) => /password/.test(l.innerText) && l.querySelector("button")).querySelector("button").click(); true`);
+  }
+  await waitFor(vault.sid, `!!__t("+ Add a password")`, 20000, "shared vault open");
+  await evalIn(vault.sid, `__click("+ Add a password")`);
+  await waitFor(vault.sid, `!!document.querySelector(".shared-editor")`, 5000, "editor");
+  await evalIn(
+    vault.sid,
+    `(() => { const f = document.querySelector(".shared-editor"); const i = f.querySelectorAll("input"); __set(i[0], "Practice (shared)"); __set(i[1], ${JSON.stringify(SHARED_USER)}); __set(i[2], "Shared-Fill-9921"); __set(i[3], ${JSON.stringify(SITE)}); f.requestSubmit(); return true; })()`,
+  );
+  await waitFor(vault.sid, `document.body.innerText.includes("Practice (shared)")`, 20000, "saved in the shared vault");
+  // On the site: the card offers it, with its shared vault's name, and fills it.
+  const s = await openTab(`${SITE}/`);
+  await waitFor(s.sid, `!!document.querySelector('#password')`);
+  await sleep(800);
+  await evalIn(s.sid, `document.querySelector('#password').focus(); true`);
+  const f = await waitFrame("fill.html");
+  const label = await waitFor(f, `[...document.querySelectorAll('#list button')].map((b) => b.textContent).find((t) => t.includes(${JSON.stringify(SHARED_USER)}))`, 10000, "shared login in the card");
+  await evalIn(f, `[...document.querySelectorAll('#list button')].find((b) => b.textContent.includes(${JSON.stringify(SHARED_USER)})).click(); true`);
+  await waitFor(s.sid, `document.querySelector('#email').value === ${JSON.stringify(SHARED_USER)} && document.querySelector('#password').value === "Shared-Fill-9921"`, 10000, "filled from the shared vault");
+  return `card showed "${label.replace(/\s+/g, " ").trim()}"; filled`;
 });
 
 await step("18 a tab left open while the extension reloads stays quiet", async () => {

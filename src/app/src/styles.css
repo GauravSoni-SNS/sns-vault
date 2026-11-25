@@ -2805,3 +2805,452 @@ button.secondary-strong:hover {
 p.small {
   font-size: 13px;
 }
+
+/* ==========================================================================
+   SOFT — the 2026-11 look (owner's reference: a light travel-app landing page).
+   --------------------------------------------------------------------------
+   Warm off-white canvas, white cards, warm near-black text, outlined pill
+   buttons; heavy uppercase headings over thin italic uppercase lines; one
+   typeface, Inter (bundled — the CSP allows no font downloads).
+   A layer over everything above: tokens first, then the building blocks.
+   Rules kept: every colour a token; red only for danger; WCAG AA both themes.
+   ========================================================================== */
+
+:root {
+  --bg: #f3f2f0; /* canvas */
+  --bg-deep: #ebe9e6;
+  --surface: #ffffff; /* cards */
+  --surface-2: #f6f5f3;
+  --raised: #ffffff;
+  --border: #e7e4e0;
+  --border-strong: #cfc9c3;
+  --text: #1f1a1a;
+  --text-2: #3b3434;
+  --muted: #6f6767; /* 5.4:1 on white */
+
+  --ink: #1f1a1a; /* the filled pill, used sparingly */
+  --ink-hover: #3b3434;
+  --on-ink: #ffffff;
+
+  --brass: #1f1a1a; /* accents are the text colour: a monochrome page */
+  --brass-bright: #1f1a1a;
+  --brass-soft: #f1eeea;
+  --brass-line: #d9d3cc;
+
+  --ok: #2f6b4f;
+  --ok-soft: #e6f0ea;
+  --warn-bg: #f6f2ea;
+  --warn-line: #e2d6c2;
+  --warn-text: #574a33;
+
+  --focus: #1f1a1a;
+  --shadow-sm: 0 1px 2px rgba(31, 26, 26, 0.04);
+  --shadow: 0 1px 2px rgba(31, 26, 26, 0.03), 0 12px 32px -20px rgba(31, 26, 26, 0.16);
+  --shadow-lg: 0 30px 70px -34px rgba(31, 26, 26, 0.3);
+
+  --radius-sm: 14px;
+  --radius: 18px;
+  --radius-lg: 26px;
+
+  --sans: "Inter Variable", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+  --serif: var(--sans);
+}
+
+/* Dark stays soft: warm charcoal, never pure black. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1b1918;
+    --bg-deep: #161413;
+    --surface: #242120;
+    --surface-2: #2b2827;
+    --raised: #2b2827;
+    --border: #35312f;
+    --border-strong: #4d4744;
+    --text: #f3f0ec;
+    --text-2: #ddd8d2;
+    --muted: #aaa29b;
+    --ink: #f3f0ec;
+    --ink-hover: #ffffff;
+    --on-ink: #1b1918;
+    --brass: #f3f0ec;
+    --brass-bright: #f3f0ec;
+    --brass-soft: #2f2b29;
+    --brass-line: #4d4744;
+    --warn-bg: #2b2722;
+    --warn-line: #4d4440;
+    --warn-text: #eadfcd;
+    --focus: #f3f0ec;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1b1918;
+  --bg-deep: #161413;
+  --surface: #242120;
+  --surface-2: #2b2827;
+  --raised: #2b2827;
+  --border: #35312f;
+  --border-strong: #4d4744;
+  --text: #f3f0ec;
+  --text-2: #ddd8d2;
+  --muted: #aaa29b;
+  --ink: #f3f0ec;
+  --ink-hover: #ffffff;
+  --on-ink: #1b1918;
+  --brass: #f3f0ec;
+  --brass-bright: #f3f0ec;
+  --brass-soft: #2f2b29;
+  --brass-line: #4d4744;
+  --warn-bg: #2b2722;
+  --warn-line: #4d4440;
+  --warn-text: #eadfcd;
+  --focus: #f3f0ec;
+}
+
+/* ------------------------------------------------------------- type */
+
+body {
+  font-family: var(--sans);
+  font-feature-settings: "cv11", "ss01";
+}
+h1,
+h2,
+h3 {
+  font-family: var(--sans);
+  letter-spacing: -0.02em;
+}
+/* Page titles: heavy uppercase, as in the reference's headlines. */
+h1,
+.page-head h2,
+.org-head h2,
+.empty-state h2 {
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: -0.01em;
+  line-height: 1.02;
+}
+h1 {
+  font-size: 34px;
+}
+h2 {
+  font-size: 24px;
+  font-weight: 750;
+}
+h3 {
+  font-weight: 700;
+}
+/* The thin italic uppercase line under a headline. */
+.eyebrow,
+.page-head p,
+.org-head p,
+.empty-state p,
+.door-plate p {
+  font-style: italic;
+  font-weight: 300;
+  letter-spacing: 0.01em;
+}
+.eyebrow {
+  text-transform: uppercase;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+code {
+  border-radius: 8px;
+  border-color: transparent;
+}
+
+/* ------------------------------------------------------------- buttons: outlined pills */
+
+button {
+  border-radius: 999px;
+  padding: 10px 20px;
+  font-weight: 500;
+  background: var(--surface);
+  color: var(--text);
+  border: 1.5px solid var(--text);
+}
+button:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--text);
+}
+button.primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+}
+button.primary:hover:not(:disabled) {
+  background: var(--ink-hover);
+  border-color: var(--ink-hover);
+}
+button.ghost,
+button.link {
+  border-color: transparent;
+  background: transparent;
+}
+button.danger-ghost {
+  border-color: var(--danger-line);
+}
+
+/* ------------------------------------------------------------- inputs */
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+select,
+textarea {
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
+select:focus,
+textarea:focus {
+  background: var(--surface);
+  border-color: var(--text);
+  box-shadow: none;
+}
+input[type="search"],
+.search input {
+  border-radius: 999px;
+}
+
+/* ------------------------------------------------------------- cards, badges, notices */
+
+.card {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  box-shadow: none;
+  padding: 26px 28px;
+}
+.badge {
+  border-radius: 999px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 11px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-2);
+}
+.badge.brass,
+.badge.ok {
+  background: var(--brass-soft);
+  color: var(--text);
+  border-color: var(--brass-line);
+}
+.banner {
+  background: var(--surface);
+  color: var(--text-2);
+  border-bottom: 1px solid var(--border);
+}
+
+/* ------------------------------------------------------------- the sidebar: light, quiet */
+
+.rail {
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 22px 14px 16px;
+}
+.brand {
+  color: var(--text);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  font-size: 17px;
+}
+.brand small {
+  font-style: italic;
+  font-weight: 300;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.logo {
+  color: var(--text);
+}
+.rail-item {
+  border-radius: 999px;
+  color: var(--text-2);
+  border: 1.5px solid transparent;
+  padding: 9px 16px;
+  min-height: 42px;
+}
+.rail-item svg {
+  color: var(--muted);
+}
+.rail-item:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: transparent;
+  color: var(--text);
+}
+/* The page you are on: an outlined pill, like the reference's buttons. */
+.rail-item[aria-current="page"] {
+  background: var(--surface);
+  border-color: var(--text);
+  color: var(--text);
+  box-shadow: none;
+  font-weight: 600;
+}
+.rail-item[aria-current="page"] svg {
+  color: var(--text);
+}
+.rail-item .count {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+}
+.lock-button {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+  border-radius: 999px;
+}
+.lock-button:hover:not(:disabled) {
+  background: var(--ink-hover);
+  border-color: var(--ink-hover);
+}
+
+/* ------------------------------------------------------------- list and detail */
+
+.sidebar {
+  background: var(--bg);
+  border-right: none;
+  padding: 10px 0 10px 10px;
+}
+.sidebar-head {
+  border-bottom: none;
+}
+.list {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  margin: 0 0 4px;
+}
+.item {
+  border-radius: var(--radius);
+}
+.item.active {
+  background: var(--brass-soft);
+  border-color: var(--border-strong);
+}
+.avatar {
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--sans);
+  font-weight: 700;
+}
+.detail {
+  background: var(--bg);
+}
+
+/* ------------------------------------------------------------- welcome and lock screens */
+
+.door-plate {
+  background: var(--bg-deep);
+  color: var(--text);
+}
+.door-plate::before {
+  border-color: var(--border-strong);
+  border-radius: 28px;
+}
+.door-plate h1 {
+  color: var(--text);
+  font-size: 40px;
+}
+.door-plate p,
+.door-plate .promises li {
+  color: var(--text-2);
+}
+.door-plate .promises svg {
+  color: var(--text);
+}
+.door-form {
+  background: var(--bg);
+}
+
+/* ------------------------------------------------------------- dashboard touches */
+
+.stay-safe-bar {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.tile {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+.seat-bar {
+  background: var(--bg-deep);
+}
+.seat-bar > span {
+  background: var(--text);
+}
+.plan-card {
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.plan-card.current {
+  border-color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--text);
+}
+.plan-card strong {
+  text-transform: uppercase;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+.org-people li,
+.org-activity li {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  border-radius: var(--radius);
+}
+.invite-link {
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-2);
+  border-radius: var(--radius);
+}
+
+/* Team as a dashboard: two columns of cards on wide screens, one on phones. */
+.stack.org {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 16px;
+  align-items: start;
+  max-width: 1080px;
+  width: 100%;
+}
+.stack.org > .org-head,
+.stack.org > .org-pick,
+.stack.org > .error,
+.stack.org > .card:has(.plan-cards) {
+  grid-column: 1 / -1;
+}
+.stack.org > .card {
+  margin: 0;
+}
+.org-head h2 {
+  font-size: 34px;
+  letter-spacing: -0.03em;
+}
+@media (max-width: 520px) {
+  .stack.org {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* SOFT: the dial in silver, to sit with a monochrome page; readable links. */
+.dial {
+  filter: grayscale(1) contrast(1.05) brightness(1.08) drop-shadow(0 18px 30px rgba(31, 26, 26, 0.18));
+}
+button.link {
+  color: var(--text-2);
+  text-decoration-color: var(--border-strong);
+}
+button.link:hover:not(:disabled) {
+  color: var(--text);
+  text-decoration-color: var(--text);
+}

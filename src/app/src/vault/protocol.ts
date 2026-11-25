@@ -276,6 +276,8 @@ export interface Api {
   sharedDelete: [{ sharedId: string }, void];
   /** This person's sharing-key fingerprint, to compare with others. */
   sharingFingerprint: [void, string];
+  /** Personal and shared logins together, shared ones by "shared:" reference (the extension's popup). */
+  searchAll: [{ query: string }, Summary[]];
   view: [{ id: string }, RecordView];
   reveal: [{ id: string }, string];
   save: [{ id?: string; input: RecordInput }, { id: string; revision: number }];

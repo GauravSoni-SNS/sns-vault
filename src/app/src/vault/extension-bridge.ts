@@ -209,7 +209,8 @@ export function startExtensionBridge() {
       return true;
     }
     if (m?.t === "vault:search" && typeof m.query === "string") {
-      call("search", { query: m.query }).then(
+      // Personal and shared logins together (shared ones carry their shared vault's name).
+      call("searchAll", { query: m.query }).then(
         (all) =>
           reply({
             ok: true,

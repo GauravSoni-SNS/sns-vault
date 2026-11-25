@@ -36,7 +36,7 @@
   display: block;
   padding: 9px 10px;
   border: 1px dashed var(--brass);
-  border-radius: 8px;
+  border-radius: 12px;
   font: 15px/1.3 "Cascadia Mono", "SF Mono", Consolas, ui-monospace, monospace;
   letter-spacing: 0.04em;
   word-break: break-all;
@@ -77,7 +77,7 @@ main {
   margin-top: 4px;
   padding: 10px 12px;
   border: 1px solid #e0aaa2;
-  border-radius: 10px;
+  border-radius: 14px;
   background: #f7e3df;
   color: #7a2620;
   font-size: 13px;
@@ -140,7 +140,7 @@ main {
   font: inherit;
   width: 100%;
   padding: 7px 10px;
-  border-radius: 8px;
+  border-radius: 12px;
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text);
@@ -184,4 +184,21 @@ main {
   .error {
     color: #f08a7c;
   }
+}
+
+/* Flux touches: soft grey fields and rows, lime highlights. */
+.search,
+.logins li,
+.matches > li > button,
+.pw-form input,
+.add-form input {
+  background: var(--soft);
+  border-color: transparent;
+}
+.made {
+  border-color: var(--lime);
+}
+.toast {
+  border-radius: 999px;
+  text-align: center;
 }

@@ -51,7 +51,7 @@ header .small {
   padding: 0 10px;
   height: 40px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 14px;
   color: var(--muted);
 }
 .search:focus-within {
@@ -84,7 +84,7 @@ header .small {
   gap: 8px;
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 14px;
 }
 .logins li.none {
   color: var(--muted);
@@ -119,7 +119,7 @@ header .small {
 .quick {
   text-align: left;
   padding: 9px 12px;
-  border-radius: 10px;
+  border-radius: 14px;
 }
 .wide {
   width: 100%;
@@ -149,7 +149,7 @@ header .small {
   font: inherit;
   width: 100%;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: 12px;
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text);
@@ -181,7 +181,7 @@ header .small {
   display: block;
   padding: 9px 10px;
   border: 1px dashed var(--brass);
-  border-radius: 8px;
+  border-radius: 12px;
   word-break: break-all;
   user-select: all;
 }
@@ -193,7 +193,7 @@ header .small {
 .waiting {
   font-size: 13px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: 12px;
   border: 1px solid var(--brass);
 }
 .made-row {
@@ -221,7 +221,7 @@ header .small {
 .toast {
   font-size: 13px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--ink);
   color: var(--on-ink);
 }
@@ -229,4 +229,21 @@ header .small {
   .error {
     color: #f08a7c;
   }
+}
+
+/* Flux touches: soft grey fields and rows, lime highlights. */
+.search,
+.logins li,
+.matches > li > button,
+.pw-form input,
+.add-form input {
+  background: var(--soft);
+  border-color: transparent;
+}
+.made {
+  border-color: var(--lime);
+}
+.toast {
+  border-radius: 999px;
+  text-align: center;
 }

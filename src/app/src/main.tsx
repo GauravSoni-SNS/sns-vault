@@ -1,6 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+// Inter, bundled with the app (OFL; the CSP allows no font downloads).
+import "@fontsource-variable/inter/wght.css";
+import "@fontsource-variable/inter/wght-italic.css";
 import "./styles.css";
 import { inExtension } from "./vault/extension-bridge";
 import { applyTheme, loadTheme } from "./vault/settings";

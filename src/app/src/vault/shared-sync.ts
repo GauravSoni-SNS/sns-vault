@@ -276,6 +276,49 @@ export async function rotate(v: VaultHandle, sharedId: string): Promise<void> {
   await refresh(v);
 }
 
+// ---------------------------------------------------------------- one list with personal items
+//
+// Where personal and shared logins appear together (the extension's fill card,
+// popup and save prompt), a shared item is referred to as
+// "shared:<shared vault id>:<item id>", so it can never be mistaken for a
+// personal one, and each verb sends it to the right place.
+
+const REF = /^shared:([0-9a-f-]{36}):([0-9a-f-]{36})$/;
+
+export function ref(sharedId: string, itemId: string): string {
+  return `shared:${sharedId}:${itemId}`;
+}
+
+export function parseRef(id: string): { sharedId: string; itemId: string } | null {
+  const m = REF.exec(id);
+  return m ? { sharedId: m[1]!, itemId: m[2]! } : null;
+}
+
+export interface SharedSummary {
+  id: string;
+  title: string;
+  username: string;
+  url: string;
+  updatedAt: number;
+  guarded: boolean;
+  sharedName: string;
+}
+
+/** Every shared item this person can open, by reference, with its shared vault's name. */
+export function allSummaries(v: VaultHandle, query = ""): SharedSummary[] {
+  const out: SharedSummary[] = [];
+  for (const m of meta.values()) {
+    let items: Array<{ id: string; title: string; username: string; url: string; updatedAt: number }> = [];
+    try {
+      items = v.sharedSearch(m.id, query) as typeof items;
+    } catch {
+      continue;
+    }
+    for (const s of items) out.push({ ...s, id: ref(m.id, s.id), guarded: false, sharedName: m.name });
+  }
+  return out;
+}
+
 export async function destroy(sharedId: string): Promise<void> {
   await api.del(`/shared/${sharedId}`);
 }

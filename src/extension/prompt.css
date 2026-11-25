@@ -1,22 +1,42 @@
+/* Soft look (2026-11): white card, warm near-black text, outlined pills, Inter
+   (bundled in fonts/ by the build: extension pages may load nothing remote). */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url(fonts/inter-latin-wght-normal.woff2) format("woff2");
+}
+@font-face {
+  font-family: "Inter Variable";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url(fonts/inter-latin-wght-italic.woff2) format("woff2");
+}
 :root {
-  --bg: #faf7f0;
-  --text: #1d2420;
-  --muted: #676052;
-  --ink: #1f3d34;
-  --on-ink: #fbf8f0;
-  --border: #d8cfbd;
-  --brass: #8a6a22;
+  --bg: #ffffff;
+  --text: #1f1a1a;
+  --muted: #6f6767;
+  --ink: #1f1a1a;
+  --on-ink: #ffffff;
+  --border: #e7e4e0;
+  --brass: #1f1a1a;
+  --lime: #cfc9c3;
+  --soft: #f6f5f3;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #141c19;
-    --text: #ece5d3;
-    --muted: #a99f88;
-    --ink: #d6b469;
-    --on-ink: #13201b;
-    --border: #2d3a35;
-    --brass: #d6b469;
+    --bg: #242120;
+    --text: #f3f0ec;
+    --muted: #aaa29b;
+    --ink: #f3f0ec;
+    --on-ink: #1b1918;
+    --border: #35312f;
+    --brass: #f3f0ec;
+    --lime: #4d4744;
+    --soft: #2b2827;
   }
 }
 * {
@@ -27,12 +47,12 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.4 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  font: 14px/1.4 "Inter Variable", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 }
 main {
   padding: 12px 14px 14px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 22px;
   min-height: 100vh;
 }
 header {
@@ -83,7 +103,7 @@ h1 {
 button {
   font: inherit;
   padding: 7px 14px;
-  border-radius: 8px;
+  border-radius: 999px;
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text);
@@ -133,4 +153,32 @@ button:focus-visible {
 #who strong {
   color: var(--text);
   font-weight: 600;
+}
+
+/* Soft touches: outlined pills, heavy headline, thin italic eyebrow. */
+button {
+  border: 1.5px solid var(--text);
+  background: var(--bg);
+  color: var(--text);
+}
+button.primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+}
+.label {
+  font-style: italic;
+  font-weight: 300;
+}
+header strong {
+  color: var(--text);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+button {
+  font-weight: 600;
+}
+h1 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }

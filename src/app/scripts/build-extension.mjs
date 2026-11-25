@@ -97,6 +97,11 @@ manifest.host_permissions = [`${apiUrl.origin}/*`];
 if (process.env.SNS_EXTENSION_VERSION) manifest.version = process.env.SNS_EXTENSION_VERSION;
 writeFileSync(join(out, "manifest.json"), `${JSON.stringify(manifest, null, 2)}
 `);
+// Inter, for the extension's own pages (prompt.css @font-face): bundled, never fetched.
+mkdirSync(join(out, "fonts"));
+for (const f of ["inter-latin-wght-normal.woff2", "inter-latin-wght-italic.woff2"]) {
+  cpSync(join(app, "node_modules", "@fontsource-variable", "inter", "files", f), join(out, "fonts", f));
+}
 mkdirSync(join(out, "icons"));
 for (const f of ["favicon-32.png", "icon-192.png", "icon-512.png"]) cpSync(join(app, "public", f), join(out, "icons", f));
 

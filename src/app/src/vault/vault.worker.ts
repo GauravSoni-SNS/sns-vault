@@ -1184,7 +1184,14 @@ const handlers: { [M in Method]: Handler<M> } = {
   reveal({ id }) {
     const v = requireVault();
     if (presence.enabled && Date.now() > presenceUntil) throw new Error(PRESENCE_REQUIRED);
-    return v.reveal(id);
+    const shared = sharedSync.parseRef(id);
+    return shared ? v.sharedReveal(shared.sharedId, shared.itemId) : v.reveal(id);
+  },
+
+  searchAll({ query }) {
+    const v = requireVault();
+    const shared = sharedSync.allSummaries(v, query).map((s) => ({ ...s, title: `${s.title} · ${s.sharedName}` }));
+    return [...(v.search(query) as Summary[]), ...shared];
   },
 
   async save({ id, input }) {
@@ -1209,6 +1216,15 @@ const handlers: { [M in Method]: Handler<M> } = {
       ? (v.search("") as Summary[])
           .filter((s) => !s.guarded && siteOf(s.url)?.site === site)
           .map((s) => ({ id: s.id, url: s.url, username: s.username, password: v.reveal(s.id) as string }))
+          .concat(
+            sharedSync
+              .allSummaries(v)
+              .filter((s) => siteOf(s.url)?.site === site)
+              .map((s) => {
+                const r = sharedSync.parseRef(s.id)!;
+                return { id: s.id, url: s.url, username: s.username, password: v.sharedReveal(r.sharedId, r.itemId) };
+              }),
+          )
       : [];
     return decideSave({ url, username, password }, saved, new Set());
   },
@@ -1220,10 +1236,17 @@ const handlers: { [M in Method]: Handler<M> } = {
    */
   loginMatches({ url }) {
     const v = requireVault();
-    const all = v.search("") as Summary[];
+    const shared = sharedSync.allSummaries(v);
+    const all = [...(v.search("") as Summary[]), ...shared];
+    const names = new Map(shared.map((s) => [s.id, s.sharedName]));
     const matches = all
       .filter((s) => canFill(s.url, url))
-      .map((s) => ({ id: s.id, title: s.title, username: s.username, guarded: s.guarded }));
+      .map((s) => ({
+        id: s.id,
+        title: names.has(s.id) ? `${s.title} · ${names.get(s.id)}` : s.title,
+        username: s.username,
+        guarded: s.guarded,
+      }));
     const lookalike = matches.length === 0 ? lookalikeOf(url, all.map((s) => s.url)) : null;
     return { matches, lookalike };
   },
@@ -1235,6 +1258,13 @@ const handlers: { [M in Method]: Handler<M> } = {
    */
   loginFill({ id, url }) {
     const v = requireVault();
+    const shared = sharedSync.parseRef(id);
+    if (shared) {
+      const sv = v.sharedView(shared.sharedId, shared.itemId) as RecordView;
+      if (!canFill(sv.url, url)) throw new Error("That login belongs to a different site.");
+      if (presence.enabled && Date.now() > presenceUntil) throw new Error(PRESENCE_REQUIRED);
+      return { username: sv.username, password: v.sharedReveal(shared.sharedId, shared.itemId) };
+    }
     const view = v.view(id) as RecordView;
     if (!canFill(view.url, url)) throw new Error("That login belongs to a different site.");
     if (view.guarded) throw new Error("This login is protected by your second device. Open it in the vault.");
@@ -1246,6 +1276,20 @@ const handlers: { [M in Method]: Handler<M> } = {
   async loginSave({ url, username, password, updateId }) {
     const v = requireVault();
     let saved;
+    const sharedTarget = updateId ? sharedSync.parseRef(updateId) : null;
+    if (sharedTarget) {
+      const sv = v.sharedView(sharedTarget.sharedId, sharedTarget.itemId) as RecordView;
+      const out = await sharedSync.save(v, sharedTarget.sharedId, sharedTarget.itemId, {
+        title: sv.title,
+        username: sv.username,
+        password,
+        url: sv.url,
+        notes: sv.notes,
+        tags: sv.tags,
+      });
+      emit({ event: "changed" });
+      return { id: updateId!, revision: out.revision };
+    }
     if (updateId) {
       const view = v.view(updateId) as RecordView;
       if (view.guarded) throw new Error("This login is protected by your second device. Change it in the vault.");
