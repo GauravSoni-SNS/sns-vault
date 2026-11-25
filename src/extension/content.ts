@@ -8,6 +8,7 @@
 //      extension page inside a frame, in a closed shadow root, so the web page
 //      can neither read the question nor fake it.
 
+import { siteOf } from "../app/src/vault/logins";
 import type { Captured, FillToBackground, FillToContent, ToBackground, ToContent } from "./messages";
 
 /**
@@ -275,9 +276,12 @@ function defaultField(): HTMLInputElement | null {
   return [...document.querySelectorAll<HTMLInputElement>('input[type="password"]')].find(visible) ?? null;
 }
 
-function applyFill(username: string, password: string) {
+function applyFill(username: string, password: string, site: string): boolean {
+  // The background checked the tab; this checks the page itself, in case it
+  // navigated in between. A password for one site is never typed into another.
+  if (siteOf(location.href)?.site !== site) return false;
   const field = activeField?.isConnected ? activeField : defaultField();
-  if (!field) return;
+  if (!field) return false;
   const scope: ParentNode = field.form ?? document;
   const pw = [...scope.querySelectorAll<HTMLInputElement>('input[type="password"]')].find(visible);
   if (pw) setValue(pw, password);
@@ -292,12 +296,14 @@ function applyFill(username: string, password: string) {
     if (user) setValue(user, username);
   }
   (pw ?? field).focus();
+  return true;
 }
 
-chrome.runtime.onMessage.addListener((m: FillToContent) => {
+chrome.runtime.onMessage.addListener((m: FillToContent, _sender, reply) => {
+  // Answered, so the background knows whether the login really went in.
+  if (m.t === "fill:apply") reply(applyFill(m.username, m.password, m.site));
   if (m.t === "fill:show") showFill();
   if (m.t === "fill:hide") hideFill();
-  if (m.t === "fill:apply") applyFill(m.username, m.password);
   if (m.t === "fill:resize") resizeFill(m.height);
   if (m.t === "gen:apply") applyMade(m.password);
 });

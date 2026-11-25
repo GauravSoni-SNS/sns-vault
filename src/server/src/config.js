@@ -168,6 +168,21 @@ export const config = {
 
   isProduction,
 
+  // Organisation plans (docs/ORGANIZATIONS_PLAN.md). `seats: null` = unlimited.
+  plans: {
+    basic: { seats: 10, paid: false },
+    standard: { seats: 50, paid: true },
+    pro: { seats: null, paid: true },
+  },
+  // Until a payment provider is connected, paid plans can be switched on only
+  // with SNS_BILLING=off (development and trials). Production refuses with
+  // "payment required" — never silently gives a paid plan away.
+  billing: {
+    enforced: env.SNS_BILLING !== "off",
+  },
+  // How long an organisation invitation link stays valid.
+  inviteTtlMs: 7 * 24 * 60 * 60 * 1000,
+
   // Two-step sign-in. The key that encrypts authenticator secrets must live
   // outside the database it protects: 64 hex characters in SNS_TOTP_KEY.
   twoFactor: {

@@ -29,9 +29,11 @@ export type IconName =
   | "help"
   | "face"
   | "phone"
-  | "copy";
+  | "copy"
+  | "team";
 
 const PATHS: Record<IconName, string> = {
+  team: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c0-3.6 2.9-6.5 6.5-6.5s6.5 2.9 6.5 6.5M16 11a3 3 0 1 0 0-6M17.5 13.6c2.4.6 4 2.8 4 5.4",
   key: "M14.5 9.5a4 4 0 1 1-1.2-2.8M13.3 6.7 20 13.4l-2 2-1.5-1.5-1.5 1.5-1.4-1.4M8.5 13.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z",
   file: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   devices: "M3 5h13v9H3zM1.5 17h16M19 8h3.5v11H19zM20.5 17h.1",

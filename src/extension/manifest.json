@@ -41,8 +41,7 @@
     "offscreen"
   ],
   "host_permissions": [
-    "https://*/*",
-    "http://*/*"
+    "http://127.0.0.1:8787/*"
   ],
   "web_accessible_resources": [
     {

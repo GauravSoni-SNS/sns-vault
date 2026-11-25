@@ -80,6 +80,8 @@ export function RecordEditor({
         Password
         <div className="input-row">
           <input
+            // Named on its own: the label also holds the Show and Generate buttons.
+            aria-label="Password"
             type={showPw ? "text" : "password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}

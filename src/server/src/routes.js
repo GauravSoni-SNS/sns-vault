@@ -29,6 +29,7 @@ import { config } from "./config.js";
 import * as twoFactor from "./twofactor.js";
 import { bumpCursor, many, one, query, setRequestUser, tx } from "./db.js";
 import { accountBucket, consume, ipBucket } from "./ratelimit.js";
+import { registerOrgRoutes } from "./orgs.js";
 
 const b64 = z.string().max(16 * 1024 * 1024).regex(/^[A-Za-z0-9+/=_-]*$/, "expected base64");
 const uuid = z.string().uuid();
@@ -65,7 +66,17 @@ export async function registerRoutes(app) {
   // the extension signed in and every later GET looked signed out.
   const fromExtension = (req) =>
     EXTENSION_ORIGIN.test(req.headers.origin ?? "") || (!req.headers.origin && req.headers["x-sns-client"] === "extension");
-  const cookieNameFor = (req) => (fromExtension(req) ? `${config.session.cookieName}_ext` : config.session.cookieName);
+  // The desktop app (Tauri) runs at its own address, tauri.localhost — never the
+  // same site as this server either. It gets its own cookie, like the extension,
+  // for the same reasons; its Origin is always sent (it has no CORS bypass).
+  const DESKTOP_ORIGIN = /^https?:\/\/tauri\.localhost$/;
+  const fromDesktop = (req) => DESKTOP_ORIGIN.test(req.headers.origin ?? "");
+  const cookieNameFor = (req) =>
+    fromExtension(req)
+      ? `${config.session.cookieName}_ext`
+      : fromDesktop(req)
+        ? `${config.session.cookieName}_app`
+        : config.session.cookieName;
   // The extension is never "the same site" as this server, so a SameSite=Lax
   // cookie is stored but never sent back: the extension signed in and then
   // looked signed out ("this account has no vault"), found 2026-10-14. Its own
@@ -74,7 +85,7 @@ export async function registerRoutes(app) {
   // door: the server reads this cookie only on a request whose Origin is an
   // extension on the allow-list, and a web page cannot claim that Origin.
   const cookieAttrsFor = (req) =>
-    fromExtension(req) ? { sameSite: "none", secure: true } : { sameSite: "lax", secure: config.isProduction };
+    fromExtension(req) || fromDesktop(req) ? { sameSite: "none", secure: true } : { sameSite: "lax", secure: config.isProduction };
 
   /** Attach the session, if any. Routes decide whether they require one. */
   app.addHook("preHandler", async (req) => {
@@ -979,10 +990,17 @@ export async function registerRoutes(app) {
           )
           .max(50)
           .default([]),
+        // The signed manifest naming these objects, stored in the same
+        // transaction: objects and the manifest that lists them land together
+        // or not at all. Pushed separately, a device that stopped between the
+        // two left objects no manifest named, and every other device then
+        // (rightly) raised V9 — for good (found 2026-10-15).
+        manifest: z.object({ counter: z.number().int().min(1), envelope: b64, envelopeHash: b64 }).optional(),
       })
       .parse(req.body);
 
     const v = await ownVault(userId);
+    if (body.manifest && toBuf(body.manifest.envelopeHash).length !== 32) throw badRequest("envelope hash");
 
     try {
       const cursor = await tx(async (client) => {
@@ -1046,12 +1064,29 @@ export async function registerRoutes(app) {
           }
         }
 
+        if (body.manifest) {
+          await client.query(
+            `INSERT INTO vault_manifests (vault_id, counter, envelope, envelope_hash)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (vault_id, counter) DO NOTHING`,
+            [v.id, body.manifest.counter, toBuf(body.manifest.envelope), toBuf(body.manifest.envelopeHash)],
+          );
+          // The head trigger refuses a counter that does not advance: another
+          // device published first. The whole push is then rolled back.
+          await client.query(
+            `INSERT INTO vault_manifest_head (vault_id, counter) VALUES ($1, $2)
+             ON CONFLICT (vault_id) DO UPDATE SET counter = EXCLUDED.counter, updated_at = now()`,
+            [v.id, body.manifest.counter],
+          );
+        }
+
         return next;
       });
 
       await audit(userId, req.auth.deviceId, "sync.pushed", req.ipPrefix, req.uaClass);
       return { cursor };
     } catch (e) {
+      if (/must increase/.test(e.message ?? "")) e = Object.assign(new Error("a newer manifest already exists"), { statusCode: 409 });
       if (e.statusCode === 409) await audit(userId, req.auth.deviceId, "sync.rejected", req.ipPrefix, req.uaClass);
       throw e;
     }
@@ -1115,4 +1150,7 @@ export async function registerRoutes(app) {
     );
     return { events };
   });
+
+  // ------------------------------------------------------------ organisations
+  await registerOrgRoutes(app, { requireAuth });
 }

@@ -6,6 +6,7 @@
 
 import { call } from "./client";
 import { inExtension } from "./extension-bridge";
+import { noteLeaving } from "./resume";
 
 const ACTIVITY_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart", "focus"] as const;
 /** Throttle: one message per this interval, no matter how much the user moves. */
@@ -32,7 +33,14 @@ export function startActivityReporting(): () => void {
   // pages, so refreshing or closing the vault tab must not lock it (owner
   // decision 2026-10-13); it locks with the browser, the timer or the Lock button.
   const leaving = () => {
-    if (inExtension) return;
+    // Extension: a vault tab that closes is not "hidden" — it is gone. Without
+    // this, "lock when switching away" locked the background vault minutes after
+    // its tab was closed.
+    if (inExtension) {
+      void call("visibility", { hidden: false }).catch(() => {});
+      return;
+    }
+    noteLeaving(); // a refresh within moments may reopen it (vault/resume.ts)
     void call("lock", { reason: "shutdown" }).catch(() => {});
   };
 

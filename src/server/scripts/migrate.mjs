@@ -49,6 +49,8 @@ await client.query(`
   GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${app};
   -- Audit events are append-only for the application: insert and read, never change.
   REVOKE UPDATE, DELETE ON audit_events FROM ${app};
+  -- Same for an organisation's activity log.
+  REVOKE UPDATE, DELETE ON org_audit FROM ${app};
 `);
 
 console.log(`✓ migrations applied; grants refreshed for ${app}${config.dbRemote ? " (remote)" : ""}`);

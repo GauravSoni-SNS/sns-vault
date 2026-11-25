@@ -6,6 +6,7 @@ import { DocumentPane, formatBytes, iconFor } from "../components/DocumentPane";
 import { ExportPanel } from "../components/ExportPanel";
 import { GuardiansPanel } from "../components/GuardiansPanel";
 import { HelpPanel } from "../components/HelpPanel";
+import { OrgPanel } from "../components/OrgPanel";
 import { HealthPanel } from "../components/HealthPanel";
 import { ImportPanel } from "../components/ImportPanel";
 import { Icon, type IconName, Logo } from "../components/Icon";
@@ -19,6 +20,7 @@ import { SecuritySettings } from "../components/SecuritySettings";
 import { SyncPanel } from "../components/SyncPanel";
 import { TwoStepCard } from "../components/TwoStepCard";
 import { call, onEvent } from "../vault/client";
+import { friendly } from "../vault/friendly";
 import { fillConfirmDone, finishPendingSaves, onFillConfirmNeeded } from "../vault/extension-bridge";
 import { type FileSummary, PRESENCE_REQUIRED, type RecordInput, type RecordView, type Summary, type UnlockInfo } from "../vault/protocol";
 
@@ -30,7 +32,7 @@ import { type FileSummary, PRESENCE_REQUIRED, type RecordInput, type RecordView,
 // behind them — every entry now says what it is, and the protection section is
 // grouped so it reads as one thing.
 
-type Section = "passwords" | "documents" | "safety" | SafetyPlace | "help";
+type Section = "passwords" | "documents" | "safety" | SafetyPlace | "team" | "help";
 
 /**
  * Everything about keeping the vault safe lives under one "Safety" entry: a
@@ -65,6 +67,14 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
   // everyone else sees at a glance that nothing needs them.
   // New flow (2026-10-13): the vault opens on your passwords.
   const [section, setSection] = useState<Section>("passwords");
+  // An organisation invitation link (#join=<token>) opens Team with the invitation.
+  const [joinToken, setJoinToken] = useState<string | null>(() => {
+    const m = /[#&]join=([^&]+)/.exec(location.hash);
+    return m ? decodeURIComponent(m[1]!) : null;
+  });
+  useEffect(() => {
+    if (joinToken) setSection("team");
+  }, [joinToken]);
   // Two-step sign-in is an account setting: shown only once this vault is signed in.
   const [signedIn, setSignedIn] = useState(false);
   const [query, setQuery] = useState("");
@@ -149,7 +159,12 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
   }
 
   async function remove(id: string) {
-    await call("remove", { id });
+    try {
+      await call("remove", { id });
+    } catch (e) {
+      setError(friendly(e instanceof Error ? e.message : String(e)));
+      return;
+    }
     await reload(query);
     setPane({ kind: "empty" });
   }
@@ -212,6 +227,7 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
         {nav("passwords", "key", "Passwords", <span className="count">{counts.passwords}</span>)}
         {nav("documents", "file", "Documents", <span className="count">{counts.documents}</span>)}
         {nav("safety", "shield", "Safety", pendingApprovals > 0 ? <span className="dot" /> : null)}
+        {nav("team", "team", "Team")}
         {nav("help", "help", "Help")}
 
         <div className="rail-foot">
@@ -432,6 +448,17 @@ export function VaultScreen({ info, onLock }: { info: UnlockInfo; onLock: () => 
           </div>
         )}
 
+        {section === "team" && (
+          <Page>
+            <OrgPanel
+              joinToken={joinToken}
+              onJoined={() => {
+                setJoinToken(null);
+                history.replaceState(null, "", location.pathname + location.search);
+              }}
+            />
+          </Page>
+        )}
         {section === "help" && (
           <Page>
             <HelpPanel onGo={(where) => go(where)} />

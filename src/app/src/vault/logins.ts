@@ -9,21 +9,12 @@
 // same site; `google.com.evil.io` is not; `alice.github.io` and `bob.github.io`
 // are two different sites. Matching is always by equality, never "contains".
 
-/** Two-label endings under which each name is a separate owner. */
-const MULTI_LABEL_SUFFIXES = new Set([
-  // Country second levels people meet most (India first: our users).
-  "co.in", "net.in", "org.in", "gov.in", "ac.in", "edu.in", "res.in", "firm.in", "gen.in", "ind.in", "nic.in",
-  "co.uk", "org.uk", "gov.uk", "ac.uk", "me.uk", "ltd.uk", "plc.uk", "net.uk", "sch.uk", "nhs.uk",
-  "com.au", "net.au", "org.au", "edu.au", "gov.au",
-  "co.nz", "org.nz", "govt.nz",
-  "co.jp", "ne.jp", "or.jp", "ac.jp", "go.jp",
-  "com.br", "com.cn", "com.sg", "com.my", "com.hk", "com.tw", "com.mx", "com.ar", "com.tr", "com.sa", "com.pk",
-  "com.bd", "com.np", "com.lk", "com.ng", "com.eg", "co.za", "co.ke", "co.id", "co.th", "co.kr", "co.il", "ae.org",
-  // Hosting where every customer gets their own name.
-  "github.io", "gitlab.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "web.app", "firebaseapp.com",
-  "appspot.com", "herokuapp.com", "blogspot.com", "azurewebsites.net", "cloudfront.net", "onrender.com",
-  "fly.dev", "glitch.me", "replit.app", "wordpress.com", "wixsite.com", "myshopify.com", "s3.amazonaws.com",
-]);
+import { getDomain } from "tldts";
+
+// Where one owner ends and the next begins comes from the Public Suffix List
+// (tldts, pinned), private section included: `bank.com.vn` and `evil.com.vn` are
+// different sites, and so are `alice.github.io` and `bob.github.io`. A short
+// hand-made list missed many such endings (found 2026-10-15).
 
 export interface Site {
   /** https: or http: (anything else is not a website login). */
@@ -51,14 +42,8 @@ export function siteOf(url: string): Site | null {
 
 function registrable(host: string): string {
   if (host === "localhost" || /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith("[")) return host;
-  const labels = host.split(".");
-  if (labels.length <= 2) return host;
-  const lastTwo = labels.slice(-2).join(".");
-  const lastThree = labels.slice(-3).join(".");
-  // Three-label hosting suffixes (s3.amazonaws.com) first, then two-label ones.
-  if (MULTI_LABEL_SUFFIXES.has(lastThree)) return labels.slice(-4).join(".");
-  if (MULTI_LABEL_SUFFIXES.has(lastTwo)) return lastThree;
-  return lastTwo;
+  // No registrable domain (a bare public suffix, an internal name): the host is its own site.
+  return getDomain(host, { allowPrivateDomains: true }) ?? host;
 }
 
 /** A readable title for a new login, e.g. `accounts.google.com` → "Google". */

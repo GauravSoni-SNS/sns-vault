@@ -308,18 +308,35 @@ export async function forgetOnlineCopy(): Promise<void> {
 // (vault/resume.ts) and dies with the tab. Removed on every lock except the
 // page itself going away, which is what a refresh is.
 
-const KEY_RESUME = "resume";
+// One slot per tab (found 2026-10-15: a single shared slot meant a second tab
+// unlocking broke the first tab's refresh, and its failed refresh then wiped
+// the second's). A slot whose tab is gone is useless without that tab's key;
+// slots older than a day are dropped anyway.
+const KEY_RESUME = "resume_slots";
+const SLOT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+type Slots = Record<string, { blob: number[]; at: number }>;
 
-export async function getResume(): Promise<number[] | null> {
-  return (await get<number[]>(KEY_RESUME)) ?? null;
+async function slots(): Promise<Slots> {
+  const all = (await get<Slots>(KEY_RESUME)) ?? {};
+  const now = Date.now();
+  for (const [id, s] of Object.entries(all)) if (!s || now - s.at > SLOT_MAX_AGE_MS) delete all[id];
+  return all;
 }
 
-export async function setResume(blob: number[]): Promise<boolean> {
-  return put(KEY_RESUME, blob);
+export async function getResume(slot: string): Promise<number[] | null> {
+  return (await slots())[slot]?.blob ?? null;
 }
 
-export async function forgetResume(): Promise<void> {
-  await put(KEY_RESUME, undefined);
+export async function setResume(slot: string, blob: number[]): Promise<boolean> {
+  const all = await slots();
+  all[slot] = { blob, at: Date.now() };
+  return put(KEY_RESUME, all);
+}
+
+export async function forgetResume(slot: string): Promise<void> {
+  const all = await slots();
+  delete all[slot];
+  await put(KEY_RESUME, all);
 }
 
 /** Only for the wipe path; integrity state is not user data but it is device state. */

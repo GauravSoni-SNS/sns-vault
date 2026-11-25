@@ -203,6 +203,21 @@ header .small {
   gap: 8px;
   margin-top: 6px;
 }
+.never {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.never.small {
+  font-size: 12px;
+}
+.never .link {
+  padding: 4px 2px;
+  white-space: nowrap;
+}
 .toast {
   font-size: 13px;
   padding: 8px 10px;

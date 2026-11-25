@@ -60,6 +60,10 @@
           <p id="here-label" class="label"></p>
           <ul id="here-list" class="logins"></ul>
           <p id="here-empty" class="note" hidden></p>
+          <p id="never-here" class="never" hidden>
+            <span>SNS Vault won't offer to save logins on this site.</span>
+            <button id="never-undo" type="button" class="link">Ask again here</button>
+          </p>
         </div>
 
         <p class="label">QUICK</p>
@@ -89,6 +93,10 @@
       <div id="waiting" class="waiting" hidden></div>
       <div id="made" class="made-list" hidden></div>
 
+      <p id="never-all" class="never small" hidden>
+        <span id="never-count"></span>
+        <button id="never-clear" type="button" class="link">Clear all</button>
+      </p>
       <p id="toast" class="toast" role="status" hidden></p>
       <button id="open-vault" type="button" class="primary wide">Open full vault</button>
     </main>

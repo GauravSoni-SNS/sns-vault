@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The vault window gets no native permissions: it is a web app in a window.",
+  "windows": ["main"],
+  "permissions": []
+}

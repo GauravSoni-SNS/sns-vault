@@ -11,6 +11,16 @@ describe("siteOf", () => {
     expect(siteOf("https://www.gov.uk")?.site).toBe("www.gov.uk");
     expect(siteOf("https://shop.example.co.uk")?.site).toBe("example.co.uk");
   });
+  it("uses the full public suffix list (endings a short list missed)", () => {
+    expect(siteOf("https://bank.com.vn/login")?.site).toBe("bank.com.vn");
+    expect(siteOf("https://evil.com.vn")?.site).toBe("evil.com.vn");
+    expect(siteOf("https://shop.com.ph")?.site).toBe("shop.com.ph");
+    expect(siteOf("https://a.net.pk")?.site).not.toBe(siteOf("https://b.net.pk")?.site);
+    expect(siteOf("https://mine.readthedocs.io")?.site).toBe("mine.readthedocs.io");
+    expect(siteOf("https://x.surge.sh")?.site).not.toBe(siteOf("https://y.surge.sh")?.site);
+    expect(canFill("https://bank.com.vn", "https://evil.com.vn")).toBe(false);
+  });
+
   it("treats each hosted customer as its own site", () => {
     expect(siteOf("https://alice.github.io")?.site).toBe("alice.github.io");
     expect(siteOf("https://bob.github.io")?.site).not.toBe(siteOf("https://alice.github.io")?.site);

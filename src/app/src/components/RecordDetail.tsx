@@ -44,8 +44,16 @@ export function RecordDetail({
   const [guardians, setGuardians] = useState(0);
   const [now, setNow] = useState(Date.now());
 
+  const [loadError, setLoadError] = useState<string | null>(null);
   const load = useCallback(async () => {
-    setRec(await call("view", { id }));
+    try {
+      setLoadError(null);
+      setRec(await call("view", { id }));
+    } catch (e) {
+      // Gone (deleted on another device and synced away) or unreadable: say so
+      // instead of "Loading…" for ever.
+      setLoadError(friendly(e instanceof Error ? e.message : String(e)));
+    }
   }, [id]);
 
   // "Copy" from the list: copy once the item is loaded — through the same
@@ -137,7 +145,13 @@ export function RecordDetail({
   async function copy(label: string, value: string, secret: boolean) {
     const ttl = loadClipboardTtlMs();
     setClipboardNote(null);
-    const handle = await copySecret(value, secret ? ttl : 1_000);
+    let handle;
+    try {
+      handle = await copySecret(value, secret ? ttl : 1_000);
+    } catch {
+      setError("Couldn't copy — this browser refused the clipboard. Select the text and copy it by hand.");
+      return;
+    }
     setCopied(label);
     setTimeout(() => setCopied((c) => (c === label ? null : c)), 1500);
     if (secret) {
@@ -193,7 +207,14 @@ export function RecordDetail({
     }
   }
 
-  if (!rec) return <div className="center muted">Loading…</div>;
+  if (!rec)
+    return loadError ? (
+      <div className="center">
+        <p className="error">{loadError}</p>
+      </div>
+    ) : (
+      <div className="center muted">Loading…</div>
+    );
 
   const secondsLeft = waiting?.kind === "sent" ? Math.min(60, Math.max(0, Math.ceil((waiting.expiresAt - now) / 1000))) : 0;
 

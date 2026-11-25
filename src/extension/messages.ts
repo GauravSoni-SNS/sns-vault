@@ -52,6 +52,10 @@ export type ToBackground =
   /** Copy a login's password to the clipboard, wiped again after 30 s. */
   | { t: "popup:copy"; id: string }
   | { t: "popup:add"; tabId: number; username: string; password: string }
+  /** Take the site in this tab off the "never ask to save" list. */
+  | { t: "popup:never-undo"; tabId: number }
+  /** Empty the "never ask to save" list. */
+  | { t: "popup:never-clear" }
   /** The vault page asks: is a website waiting for "confirm it's you" before filling? */
   | { t: "vault:confirm-get" }
   /** The vault page: the person confirmed (ok) or cancelled. On ok the waiting login is filled in. */
@@ -123,6 +127,10 @@ export interface PopupState {
   matches: Match[];
   waiting: number;
   made: Array<{ tabId: number; site: string }>;
+  /** The site in the active tab is on the "never ask to save" list. */
+  neverHere: boolean;
+  /** How many sites are on it (the list stores hashes, so names can't be shown). */
+  neverCount: number;
 }
 
 /** A popup action's answer: done, an error to show, or "confirm it's you" first. */
@@ -161,7 +169,8 @@ export type FillToBackground =
 export type FillToContent =
   | { t: "fill:show" }
   | { t: "fill:hide" }
-  | { t: "fill:apply"; username: string; password: string }
+  /** `site`: the site the password is for. The page script refuses it anywhere else. */
+  | { t: "fill:apply"; username: string; password: string; site: string }
   | { t: "fill:resize"; height: number }
   | { t: "gen:apply"; password: string };
 

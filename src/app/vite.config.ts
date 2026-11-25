@@ -14,13 +14,14 @@ import { defineConfig, type Plugin } from "vite";
  * send it (and this same policy) as real HTTP headers.
  */
 /**
- * The browser-extension build talks to the server by its full address
- * (VITE_API_BASE, set by scripts/build-extension.mjs): allow that one origin,
- * and only in that build. The website keeps `connect-src 'self'`.
+ * The browser-extension, phone-app and desktop-app builds talk to the server by its full
+ * address (VITE_API_BASE, set by scripts/build-extension.mjs and
+ * src/mobile/scripts/build-web.mjs): allow that one origin, and only in those
+ * builds. The website keeps `connect-src 'self'`.
  */
 function connectSrc(mode: string): string {
   const base = process.env.VITE_API_BASE ?? "";
-  if (mode !== "extension" || !/^https?:\/\//.test(base)) return "connect-src 'self'";
+  if ((mode !== "extension" && mode !== "mobile" && mode !== "desktop") || !/^https?:\/\//.test(base)) return "connect-src 'self'";
   return `connect-src 'self' ${new URL(base).origin}`;
 }
 

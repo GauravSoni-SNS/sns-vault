@@ -1,0 +1,15 @@
+{
+  "name": "sns-vault-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SNS Vault for Windows (and macOS/Linux later): the same vault app, carried inside a small native window (Tauri).",
+  "type": "module",
+  "scripts": {
+    "build:web": "node scripts/build-web.mjs",
+    "build": "npm run build:web && tauri build",
+    "build:debug": "npm run build:web && tauri build --debug --no-bundle"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.4"
+  }
+}

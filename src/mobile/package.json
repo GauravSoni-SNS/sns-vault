@@ -1,0 +1,19 @@
+{
+  "name": "sns-vault-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SNS Vault for Android (and iOS later): the same vault app, carried inside a native shell (Capacitor).",
+  "type": "module",
+  "scripts": {
+    "build:web": "node scripts/build-web.mjs",
+    "sync": "npm run build:web && cap sync android",
+    "open:android": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.5.3",
+    "@capacitor/core": "8.5.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.5.3"
+  }
+}

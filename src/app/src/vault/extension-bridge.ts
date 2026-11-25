@@ -185,7 +185,10 @@ export function startExtensionBridge() {
       const bytes = passphraseBytes(m.passphrase);
       call("presenceConfirm", { passphrase: bytes }, [bytes.buffer]).then(
         ({ ok }) => reply(ok ? ({ ok: true } satisfies Reply) : ({ ok: false, locked: false, error: "That's not your main password." } satisfies Reply)),
-        (e) => reply(failure(e)),
+        (e) => {
+          const f = failure(e);
+          reply(f.ok === false && f.locked ? f : ({ ok: false, locked: false, error: unlockError(e) } satisfies Reply));
+        },
       );
       return true;
     }

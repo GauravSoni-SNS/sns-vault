@@ -148,7 +148,10 @@ function lock(reason: LockReason | null): void {
   // A real lock (button, timer, hidden tab) ends the tab's ability to reopen
   // without the passphrase. The page going away ("shutdown") is a refresh or a
   // closed tab: the blob stays, and only the tab that holds its key can use it.
-  if (reason !== "shutdown") void integrity.forgetResume();
+  if (reason !== "shutdown" && resumeSlot) {
+    void integrity.forgetResume(resumeSlot);
+    resumeSlot = null;
+  }
   if (v && reason) emit({ event: "locked", reason });
 }
 
@@ -165,6 +168,8 @@ function startTicker(): void {
 /** How often an open vault syncs on its own, when it has an account. */
 const AUTO_SYNC_MS = 60_000;
 let nextAutoSyncAt = 0;
+/** This tab's slot for reopening after a refresh (website only; vault/resume.ts). */
+let resumeSlot: string | null = null;
 
 async function autoSync(): Promise<void> {
   // Quietly skipped without an account, and never while an integrity fault is
@@ -484,6 +489,23 @@ async function runSync(v: VaultHandle): Promise<sync.SyncResult> {
       // a remote copy never replaces a newer local one, and when both sides
       // changed the same object from the same revision the server's copy is
       // kept and the fact is reported (SyncResult.conflicts).
+      keepConflictCopy: async (id) => {
+        const view = v.view(id) as RecordView;
+        if (view.guarded) return; // its password opens only through a guardian; the other device's copy stands
+        const password = view.hasPassword ? (v.reveal(id) as string) : "";
+        const when = new Date().toLocaleString();
+        await handlers.save({
+          id: undefined,
+          input: {
+            title: `${view.title || "Login"} (conflict copy, ${when})`,
+            username: view.username,
+            password,
+            url: view.url,
+            notes: view.notes,
+            tags: view.tags,
+          },
+        });
+      },
       admitFile: (id, header, revision) => {
         try {
           v.loadFile(id, header, revision);
@@ -531,7 +553,7 @@ async function runSync(v: VaultHandle): Promise<sync.SyncResult> {
       result.rejected.length > 0
         ? `${result.rejected.length} object(s) failed to decrypt`
         : result.conflicts.length > 0
-          ? `${result.conflicts.length} item(s) were changed on another device at the same time; that device's version was kept`
+          ? `${result.conflicts.length} item(s) were changed on another device at the same time; both versions are kept (yours is marked "conflict copy")`
           : null;
     return result;
   } catch (e) {
@@ -1015,22 +1037,23 @@ const handlers: { [M in Method]: Handler<M> } = {
    * seal_resume) and kept beside the vault; the tab key itself stays in the
    * tab's sessionStorage, so closing the tab ends it.
    */
-  async armResume({ tabKey }) {
+  async armResume({ tabKey, slot }) {
     const v = requireVault();
     try {
-      await integrity.setResume(Array.from(v.sealResume(tabKey)));
+      await integrity.setResume(slot, Array.from(v.sealResume(tabKey)));
+      resumeSlot = slot;
     } finally {
       tabKey.fill(0);
     }
   },
 
   /** Reopen after a refresh with this tab's key. Null when there is nothing to reopen. */
-  async resumeTab({ tabKey }) {
+  async resumeTab({ tabKey, slot }) {
     if (vault) {
       tabKey.fill(0);
       return handlers.resume(undefined as never);
     }
-    const blob = await integrity.getResume();
+    const blob = await integrity.getResume(slot);
     const header = await store.getHeader();
     if (!blob || !header) {
       tabKey.fill(0);
@@ -1040,10 +1063,12 @@ const handlers: { [M in Method]: Handler<M> } = {
     try {
       v = VaultHandle.resume(tabKey, Uint8Array.from(blob), header); // zeroizes tabKey
     } catch {
-      // Another tab's key, a rotated vault, a damaged blob: not reopenable. Ask for the passphrase.
-      await integrity.forgetResume();
+      // A rotated vault, a damaged blob: not reopenable. Ask for the passphrase.
+      await integrity.forgetResume(slot);
       return null;
     }
+    // Used once: the page arms a fresh slot straight after (App.tsx).
+    await integrity.forgetResume(slot);
     vault = v;
     startTicker();
     await persistHeaderIfChanged(v);
@@ -1170,8 +1195,17 @@ const handlers: { [M in Method]: Handler<M> } = {
   },
 
   async remove({ id }) {
-    requireVault().remove(id);
+    const v = requireVault();
+    let revision: number | null = null;
+    try {
+      revision = (v.view(id) as { revision: number }).revision;
+    } catch {
+      /* not readable: removed without a tombstone, as before */
+    }
+    v.remove(id);
     await store.deleteRecord(id);
+    // Tell the online copy (and every other device) at the next sync.
+    if (revision !== null) await sync.markDeleted("record", id, revision + 1);
   },
 
   generate({ options }) {
@@ -1260,8 +1294,11 @@ const handlers: { [M in Method]: Handler<M> } = {
   },
 
   async fileRemove({ id }) {
-    const chunkCount = requireVault().removeFile(id);
+    const v = requireVault();
+    const revision = (v.searchFiles("") as Array<{ id: string; revision: number }>).find((f) => f.id === id)?.revision ?? null;
+    const chunkCount = v.removeFile(id);
     await store.deleteFile(id, chunkCount);
+    if (revision !== null) await sync.markDeleted("file", id, revision + 1);
   },
 
   storageEstimate() {
@@ -1625,10 +1662,21 @@ const handlers: { [M in Method]: Handler<M> } = {
 
   async presenceConfirm({ passphrase }) {
     const v = requireVault();
+    // The same lockout as unlocking: this check is reachable from the
+    // extension's card on any site and from its popup, so guessing here must
+    // cost what guessing at the lock screen costs (found 2026-10-15).
+    const waitMs = await backoff.remainingMs();
+    if (waitMs > 0) {
+      passphrase.fill(0);
+      throw new Error(`too many failed attempts — wait ${Math.ceil(waitMs / 1000)}s`);
+    }
     const ok = v.verifyPassphrase(passphrase); // zeroizes `passphrase`
     if (ok) {
+      await backoff.recordSuccess();
       presenceUntil = Date.now() + presence.graceMs;
       trustUntil = Date.now() + TRUST_WINDOW_MS;
+    } else {
+      await backoff.recordFailure();
     }
     return { ok };
   },
@@ -2017,6 +2065,11 @@ const ACTIVITY: ReadonlySet<Method> = new Set<Method>([
   "fileRead",
   "fileRemove",
   "syncNow",
+  // Used from the extension's popup and login card, with no vault tab in view:
+  // that is use too, so the idle timer must not lock in the middle of it.
+  "loginFill",
+  "loginSave",
+  "presenceConfirm",
 ]);
 
 async function handle(request: Request, send: (r: Response) => void): Promise<void> {

@@ -36,7 +36,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
         ...(body === undefined ? {} : { "content-type": "application/json" }),
         // The extension's requests may carry no Origin (host permission skips
         // CORS); this tells the server to use the extension's own session.
-        ...(CROSS_ORIGIN ? { "x-sns-client": "extension" } : {}),
+        // Extension build only: elsewhere (the phone app) a custom header would
+        // make every request need a CORS preflight the server refuses.
+        ...(CROSS_ORIGIN && import.meta.env.MODE === "extension" ? { "x-sns-client": "extension" } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -64,6 +66,7 @@ export const api = {
   get: <T>(path: string) => request<T>("GET", path),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body ?? {}),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body ?? {}),
+  patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body ?? {}),
   del: <T>(path: string) => request<T>("DELETE", path),
 };
 

@@ -224,3 +224,56 @@ describe("the server cannot read what it stores", () => {
     assert.equal(hit.rowCount, 0);
   });
 });
+
+// A push and the manifest naming its objects are stored together or not at
+// all. Pushed separately, a device that stopped between the two left objects
+// no manifest named, and every other device raised V9 for good (2026-10-15).
+describe("push with its manifest", () => {
+  const record = () => ({
+    id: randomUUID(),
+    revision: 1,
+    envelope: randomBytes(64).toString("base64"),
+    contentHash: randomBytes(32).toString("base64"),
+  });
+  const push = (cookie, records, manifest) =>
+    app.inject({
+      method: "POST",
+      url: "/v1/sync",
+      headers: { cookie },
+      payload: {
+        operationId: randomUUID(),
+        records,
+        manifest: manifest && {
+          counter: manifest.counter,
+          envelope: manifest.envelope.toString("base64"),
+          envelopeHash: randomBytes(32).toString("base64"),
+        },
+      },
+    });
+  const pulled = async (cookie) => json(await app.inject({ method: "GET", url: "/v1/sync?since=0", headers: { cookie } })).records.length;
+
+  it("stores the objects and the manifest in one go", async () => {
+    const { cookie } = await account();
+    const envelope = randomBytes(300);
+    assert.equal((await push(cookie, [record(), record()], { counter: 1, envelope })).statusCode, 200);
+    assert.equal(await pulled(cookie), 2);
+    const got = json(await app.inject({ method: "GET", url: "/v1/manifest", headers: { cookie } }));
+    assert.equal(got.counter, 1);
+    assert.equal(Buffer.from(got.envelope, "base64").toString("hex"), envelope.toString("hex"));
+  });
+
+  it("stores nothing when the manifest is stale (another device published first)", async () => {
+    const { cookie } = await account();
+    assert.equal((await putManifest(cookie, 3, randomBytes(64))).statusCode, 200);
+    const r = await push(cookie, [record()], { counter: 3, envelope: randomBytes(64) });
+    assert.equal(r.statusCode, 409);
+    assert.equal(await pulled(cookie), 0, "objects were stored without their manifest");
+    assert.equal(json(await app.inject({ method: "GET", url: "/v1/manifest", headers: { cookie } })).counter, 3);
+  });
+
+  it("still accepts a push without a manifest (older clients)", async () => {
+    const { cookie } = await account();
+    assert.equal((await push(cookie, [record()])).statusCode, 200);
+    assert.equal(await pulled(cookie), 1);
+  });
+});

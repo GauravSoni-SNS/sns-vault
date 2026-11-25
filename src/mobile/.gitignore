@@ -1,0 +1,12 @@
+node_modules/
+# Built from src/app by scripts/build-web.mjs; never edited by hand.
+www/
+# Android build output and local machine settings.
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/app/release/
+*.keystore
+*.jks

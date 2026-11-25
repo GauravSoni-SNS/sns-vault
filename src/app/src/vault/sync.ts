@@ -24,6 +24,15 @@ import * as store from "./storage";
 const CURSOR_KEY = "sync_cursor";
 const DIRTY_RECORDS = "dirty_records";
 const DIRTY_FILES = "dirty_files";
+/** Deletions waiting to be sent, as "<id>@<tombstone revision>". */
+const DELETED_RECORDS = "deleted_records";
+const DELETED_FILES = "deleted_files";
+/**
+ * The body of a tombstone. It carries nothing — the deletion is the signed
+ * manifest leaf (id, revision, is_tombstone), which a server cannot forge —
+ * but every device must hash the same bytes, so it is fixed.
+ */
+const TOMBSTONE_BODY = new TextEncoder().encode("sns-vault/tombstone/v1");
 
 export interface SyncResult {
   pulled: { records: number; files: number };
@@ -101,24 +110,72 @@ export async function resetCursor(): Promise<void> {
   await setCursor(0);
 }
 
-export async function markDirty(kind: "record" | "file", id: string): Promise<void> {
-  const key = kind === "record" ? DIRTY_RECORDS : DIRTY_FILES;
-  const set = new Set((await store.getSyncList(key)) ?? []);
-  set.add(id);
-  await store.putSyncList(key, [...set]);
+// The pending lists are read, changed and written back. Two changes running at
+// once (a save during a sync) would each write back their own copy and drop the
+// other's, so every change goes through this one queue.
+let listQueue: Promise<unknown> = Promise.resolve();
+function withLists<T>(change: () => Promise<T>): Promise<T> {
+  const run = listQueue.then(change);
+  listQueue = run.catch(() => undefined);
+  return run;
 }
 
-async function clearDirty(kind: "record" | "file", ids: string[]): Promise<void> {
-  const key = kind === "record" ? DIRTY_RECORDS : DIRTY_FILES;
-  const set = new Set((await store.getSyncList(key)) ?? []);
-  for (const id of ids) set.delete(id);
-  await store.putSyncList(key, [...set]);
+export function markDirty(kind: "record" | "file", id: string): Promise<void> {
+  return withLists(async () => {
+    const key = kind === "record" ? DIRTY_RECORDS : DIRTY_FILES;
+    const set = new Set((await store.getSyncList(key)) ?? []);
+    set.add(id);
+    await store.putSyncList(key, [...set]);
+  });
+}
+
+function clearDirty(kind: "record" | "file", ids: string[]): Promise<void> {
+  return withLists(async () => {
+    const key = kind === "record" ? DIRTY_RECORDS : DIRTY_FILES;
+    const set = new Set((await store.getSyncList(key)) ?? []);
+    for (const id of ids) set.delete(id);
+    await store.putSyncList(key, [...set]);
+  });
+}
+
+/**
+ * An object was deleted here: send a tombstone at the next sync, so the
+ * deletion reaches the online copy and every other device (found 2026-10-15:
+ * deletions stayed local and came back). `revision` is the one after the last
+ * this device held.
+ */
+export function markDeleted(kind: "record" | "file", id: string, revision: number): Promise<void> {
+  return withLists(async () => {
+    const dirtyKey = kind === "record" ? DIRTY_RECORDS : DIRTY_FILES;
+    const dirty = new Set((await store.getSyncList(dirtyKey)) ?? []);
+    dirty.delete(id);
+    await store.putSyncList(dirtyKey, [...dirty]);
+    const key = kind === "record" ? DELETED_RECORDS : DELETED_FILES;
+    const canon = store.canonicalObjectId(id);
+    const list = ((await store.getSyncList(key)) ?? []).filter((e) => parseDeleted(e)?.id !== canon);
+    list.push(`${canon}@${revision}`);
+    await store.putSyncList(key, list);
+  });
+}
+
+function parseDeleted(entry: string): { id: string; revision: number } | null {
+  const at = entry.lastIndexOf("@");
+  const revision = Number(entry.slice(at + 1));
+  return at > 0 && Number.isInteger(revision) && revision > 0 ? { id: entry.slice(0, at), revision } : null;
+}
+
+function clearDeleted(kind: "record" | "file", entries: string[]): Promise<void> {
+  return withLists(async () => {
+    const key = kind === "record" ? DELETED_RECORDS : DELETED_FILES;
+    const drop = new Set(entries);
+    await store.putSyncList(key, ((await store.getSyncList(key)) ?? []).filter((e) => !drop.has(e)));
+  });
 }
 
 export async function pendingCounts(): Promise<{ records: number; files: number }> {
   return {
-    records: ((await store.getSyncList(DIRTY_RECORDS)) ?? []).length,
-    files: ((await store.getSyncList(DIRTY_FILES)) ?? []).length,
+    records: ((await store.getSyncList(DIRTY_RECORDS)) ?? []).length + ((await store.getSyncList(DELETED_RECORDS)) ?? []).length,
+    files: ((await store.getSyncList(DIRTY_FILES)) ?? []).length + ((await store.getSyncList(DELETED_FILES)) ?? []).length,
   };
 }
 
@@ -381,6 +438,12 @@ export async function syncOnce(opts: {
   /** Decrypts and admits a pulled envelope; returns false if it fails to open. */
   admitRecord: (id: string, envelope: Uint8Array) => boolean;
   admitFile: (id: string, header: Uint8Array, revision: number) => boolean;
+  /**
+   * This device changed a record that another device also changed, and the
+   * server took theirs. Called before theirs replaces ours, to keep ours as a
+   * separate copy — so neither edit is lost (found 2026-10-15).
+   */
+  keepConflictCopy?: (id: string) => Promise<void>;
   forgetRecord: (id: string) => void;
   forgetFile: (id: string) => void;
   /** Revision of a locally-held object, from the core. Null if it is gone. */
@@ -470,6 +533,7 @@ export async function syncOnce(opts: {
           dirtyAtPull.records.has(r.id),
         );
         if (verdict !== "take-remote") return verdict;
+        if (dirtyAtPull.records.has(r.id) && localRev !== null) await opts.keepConflictCopy?.(r.id).catch(() => undefined);
         // The core decrypts with AAD built from the id and revision we asked
         // for, so a substituted or rolled-back envelope fails here rather than
         // being stored (V11).
@@ -613,13 +677,38 @@ export async function syncOnce(opts: {
   const dirtyRecords = (await store.getSyncList(DIRTY_RECORDS)) ?? [];
   const dirtyFiles = (await store.getSyncList(DIRTY_FILES)) ?? [];
 
-  if (dirtyRecords.length > 0 || dirtyFiles.length > 0) {
+  // Deletions. One the server never had, or one overtaken by a later revision
+  // (another device changed the object after this one deleted it — that change
+  // wins and comes back on the next pull), is not sent.
+  const tombstones = { records: [] as string[], files: [] as string[] };
+  const dropTombstones = { records: [] as string[], files: [] as string[] };
+  for (const kind of ["records", "files"] as const) {
+    const entries = (await store.getSyncList(kind === "records" ? DELETED_RECORDS : DELETED_FILES)) ?? [];
+    for (const entry of entries) {
+      const d = parseDeleted(entry);
+      const leaf = d && expected.get(leafKey(kind === "records" ? KIND_RECORD : KIND_FILE, d.id));
+      if (!d || !leaf || leaf.revision >= d.revision) dropTombstones[kind].push(entry);
+      else tombstones[kind].push(entry);
+    }
+  }
+  if (dropTombstones.records.length > 0) await clearDeleted("record", dropTombstones.records);
+  if (dropTombstones.files.length > 0) await clearDeleted("file", dropTombstones.files);
+
+  /** A manifest went up with the push: step 5 has nothing left to publish. */
+  let published = false;
+  if (dirtyRecords.length > 0 || dirtyFiles.length > 0 || tombstones.records.length > 0 || tombstones.files.length > 0) {
     const records = [];
     const pushedLeaves: LeafRecord[] = [];
+    // The revision each pending object was sent at. One saved again while the
+    // push was on its way stays pending (found 2026-10-15: that later save was
+    // marked done and never sent).
+    const sentRecord = new Map<string, number>();
+    const sentFile = new Map<string, number>();
     for (const id of dirtyRecords) {
       const revision = opts.recordRevision(id);
       const envelope = await store.getRecord(id);
       if (revision === null || !envelope) continue; // deleted locally before the push
+      sentRecord.set(id, revision);
       const wireId = store.canonicalObjectId(id);
       records.push({
         id: wireId,
@@ -643,6 +732,7 @@ export async function syncOnce(opts: {
       const meta = opts.fileMeta(id);
       const header = await store.getFileHeader(id);
       if (!meta || !header) continue;
+      sentFile.set(id, meta.revision);
       let bytes = 0;
       for (let i = 0; i < meta.chunkCount; i++) {
         bytes += (await store.getChunk(id, i))?.length ?? 0;
@@ -667,13 +757,75 @@ export async function syncOnce(opts: {
       });
     }
 
+    const tombstoneHash = b64.encode(await digest(TOMBSTONE_BODY));
+    for (const entry of tombstones.records) {
+      const d = parseDeleted(entry)!;
+      records.push({
+        id: d.id,
+        revision: d.revision,
+        keyGeneration: opts.keyGeneration(),
+        envelope: b64.encode(TOMBSTONE_BODY),
+        contentHash: tombstoneHash,
+        isTombstone: true,
+      });
+      pushedLeaves.push({ kind: KIND_RECORD, id: d.id, revision: d.revision, isTombstone: true, contentHash: ops ? ops.contentHash(TOMBSTONE_BODY) : "" });
+    }
+    for (const entry of tombstones.files) {
+      const d = parseDeleted(entry)!;
+      files.push({
+        id: d.id,
+        revision: d.revision,
+        keyGeneration: opts.keyGeneration(),
+        header: b64.encode(TOMBSTONE_BODY),
+        contentHash: tombstoneHash,
+        chunkCount: 0,
+        ciphertextBytes: 0,
+        isTombstone: true,
+      });
+      pushedLeaves.push({ kind: KIND_FILE, id: d.id, revision: d.revision, isTombstone: true, contentHash: ops ? ops.contentHash(TOMBSTONE_BODY) : "" });
+    }
+
     if (records.length > 0 || files.length > 0) {
+      // The manifest naming what the server will hold after this push, signed
+      // now and sent WITH the push: the server stores both in one transaction.
+      let signed: { head: Head; leaves: LeafRecord[]; edits: Awaited<ReturnType<typeof integrity.rosterEdits>> } | null = null;
+      let manifest: { counter: number; envelope: string; envelopeHash: string } | undefined;
+      if (ops) {
+        const after = new Map(confirmed);
+        for (const leaf of pushedLeaves) applyLeaf(after, leaf);
+        const leaves = leafList(after);
+        const edits = await integrity.rosterEdits();
+        const roster = rosterFor(ops, device.platform, head, edits);
+        const counter = Math.max(verifiedCounter, head?.counter ?? 0) + 1;
+        const envelope = ops.publishManifest(ops.me.signPub, counter, head?.envelopeHash ?? ZERO_HASH, Date.now(), leaves, roster);
+        const envelopeHash = ops.contentHash(envelope);
+        manifest = { counter, envelope: b64.encode(envelope), envelopeHash: b64.encode(hexToBytes(envelopeHash)) };
+        signed = { head: { counter, envelopeHash, envelope: [...envelope], devices: roster }, leaves, edits };
+      }
       // A client-generated operation id makes the push idempotent: a retry after
       // a dropped response cannot apply it twice.
-      await endpoints.push({ operationId: crypto.randomUUID(), records, files });
+      try {
+        await endpoints.push({ operationId: crypto.randomUUID(), records, files, manifest });
+      } catch (e) {
+        // Another device pushed or published first: nothing here was stored.
+        // Everything stays pending; the next sync pulls theirs and tries again.
+        if (e instanceof ApiError && e.status === 409) return { pulled, pushed, cursor: delta.cursor, rejected, conflicts };
+        throw e;
+      }
       pushed.records = records.length;
       pushed.files = files.length;
       for (const leaf of pushedLeaves) applyLeaf(confirmed, leaf);
+      if (signed && ops) {
+        head = signed.head;
+        await integrity.setHead(head);
+        await integrity.setSyncedLeaves(signed.leaves);
+        if (signed.edits.upserts.length > 0 || signed.edits.revoke.length > 0) {
+          await integrity.setRosterEdits({ upserts: [], revoke: [] });
+        }
+        verifiedCounter = head.counter;
+        await attest(ops, head.counter, head.envelopeHash);
+        published = true;
+      }
     }
 
     // Chunk bodies are uploaded after the file is registered, and are idempotent
@@ -687,12 +839,20 @@ export async function syncOnce(opts: {
       }
     }
 
-    await clearDirty("record", dirtyRecords);
-    await clearDirty("file", dirtyFiles);
+    await clearDirty(
+      "record",
+      dirtyRecords.filter((id) => !sentRecord.has(id) || opts.recordRevision(id) === sentRecord.get(id)),
+    );
+    await clearDirty(
+      "file",
+      dirtyFiles.filter((id) => !sentFile.has(id) || (opts.fileMeta(id)?.revision ?? null) === sentFile.get(id)),
+    );
+    if (tombstones.records.length > 0) await clearDeleted("record", tombstones.records);
+    if (tombstones.files.length > 0) await clearDeleted("file", tombstones.files);
   }
 
   // ---- 5. publish and attest --------------------------------------------
-  if (ops) {
+  if (ops && !published) {
     const leaves = leafList(confirmed);
     const edits = await integrity.rosterEdits();
     const roster = rosterFor(ops, device.platform, head, edits);

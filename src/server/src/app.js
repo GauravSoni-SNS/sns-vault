@@ -72,7 +72,7 @@ export async function buildApp({ logger = false } = {}) {
       reply.header("vary", "origin");
     }
     if (req.method === "OPTIONS") {
-      reply.header("access-control-allow-methods", "GET,POST,PUT,DELETE,OPTIONS");
+      reply.header("access-control-allow-methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
       reply.header("access-control-allow-headers", "content-type");
       return reply.code(204).send();
     }
@@ -92,7 +92,8 @@ export async function buildApp({ logger = false } = {}) {
       req.log?.error({ err }, "unhandled error");
       return reply.code(500).send({ code: "internal_error", message: "internal error" });
     }
-    return reply.code(status).send({ code: codeFor(status), message: err.message });
+    // A route may name a more specific code (e.g. "seat_limit"); otherwise one per status.
+    return reply.code(status).send({ code: err.code && typeof err.code === "string" && /^[a-z_]+$/.test(err.code) ? err.code : codeFor(status), message: err.message });
   });
 
   app.setNotFoundHandler((_req, reply) => {

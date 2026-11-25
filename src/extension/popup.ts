@@ -77,6 +77,14 @@ async function load() {
     show("open");
   }
   renderWaiting(s);
+  renderNever(s);
+}
+
+function renderNever(s: PopupState | null) {
+  $("never-here").hidden = !s || s.vault !== "open" || !s.tab || !s.neverHere;
+  const n = s?.neverCount ?? 0;
+  $("never-all").hidden = n === 0;
+  $("never-count").textContent = `Never asks to save on ${n} site${n === 1 ? "" : "s"}.`;
 }
 
 function loginRow(m: Match, canFill: boolean): HTMLLIElement {
@@ -313,6 +321,31 @@ $("gen-copy").addEventListener("click", async () => {
   } catch {
     toast("Couldn't copy — select it and copy by hand.");
   }
+});
+
+$("never-undo").addEventListener("click", async () => {
+  if (!state?.tab) return;
+  await send({ t: "popup:never-undo", tabId: state.tab.id });
+  toast(`SNS Vault will ask to save logins on ${state.tab.site} again.`);
+  await load();
+});
+$("never-clear").addEventListener("click", async () => {
+  const b = $<HTMLButtonElement>("never-clear");
+  // Two taps: the first asks, the second clears.
+  if (b.dataset.sure !== "1") {
+    b.dataset.sure = "1";
+    b.textContent = "Tap again to clear";
+    setTimeout(() => {
+      b.dataset.sure = "";
+      b.textContent = "Clear all";
+    }, 4000);
+    return;
+  }
+  b.dataset.sure = "";
+  b.textContent = "Clear all";
+  await send({ t: "popup:never-clear" });
+  toast("SNS Vault will ask to save logins on every site again.");
+  await load();
 });
 
 $("open-vault").addEventListener("click", () => {

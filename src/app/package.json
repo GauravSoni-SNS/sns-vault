@@ -18,7 +18,9 @@
   "dependencies": {
     "qrcode-generator": "2.0.4",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "tldts": "7.4.16",
+    "tldts-core": "7.4.16"
   },
   "devDependencies": {
     "@types/react": "^19.1.0",

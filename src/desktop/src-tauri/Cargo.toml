@@ -1,0 +1,26 @@
+[package]
+name = "sns-vault-desktop"
+version = "0.1.0"
+description = "SNS Vault desktop app"
+edition = "2021"
+publish = false
+
+[lib]
+name = "sns_vault_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+# Pinned: released 2026-10-21, a month before this was added.
+tauri-build = { version = "=2.7.4", features = [] }
+
+[dependencies]
+# No plugins and no commands: the window shows the vault app and nothing in
+# it can call into the operating system (see capabilities/).
+tauri = { version = "=2.12.5", features = [] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

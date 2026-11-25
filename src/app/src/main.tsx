@@ -22,8 +22,9 @@ createRoot(root).render(
 
 // The installed app opens offline: register the service worker (production
 // builds only — in development it would cache files that are still changing).
-// The extension ships its files inside itself, so it needs no service worker.
-if (import.meta.env.PROD && !inExtension && "serviceWorker" in navigator && window.isSecureContext) {
+// The extension and the phone and desktop apps ship their files inside themselves, so they
+// need no service worker.
+if (import.meta.env.PROD && !inExtension && import.meta.env.MODE !== "mobile" && import.meta.env.MODE !== "desktop" && "serviceWorker" in navigator && window.isSecureContext) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
       /* the app still works; it just won't open offline */

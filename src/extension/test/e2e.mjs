@@ -311,6 +311,17 @@ await step("6 + Add a login saves, fills and shows in the vault tab", async () =
   await evalIn(f, `__set(document.querySelector('.add-form input'), ${JSON.stringify(ADDED)}); __click("Make a strong one"); document.querySelector('.add-form').requestSubmit(); true`);
   await waitFor(site.sid, `document.querySelector('#email').value === ${JSON.stringify(ADDED)} && document.querySelector('#password').value.length >= 12`, 15000, "page filled");
   await waitFor(vault.sid, `document.body.innerText.includes(${JSON.stringify(ADDED)})`, 15000, "vault tab lists it");
+  if (process.env.SNS_E2E_DIAG) {
+    const count = `fetch("http://127.0.0.1:8787/v1/sync?since=0", { credentials: "include", headers: { "x-sns-client": "extension" } }).then((r) => r.json()).then((d) => (d.records ?? []).length)`;
+    const before = await evalIn(vault.sid, count);
+    let after = before;
+    for (let i = 0; i < 18 && after === before; i++) {
+      await sleep(5000);
+      after = await evalIn(vault.sid, count);
+    }
+    const sync = await evalIn(vault.sid, `document.querySelector("details") ? (document.querySelector("details").open = true, document.body.innerText.slice(0, 600)) : "no alarm"`);
+    console.log("   DIAG server records", before, "->", after, "|", sync.replace(/\s+/g, " "));
+  }
   return "saved + filled + listed";
 });
 
@@ -419,6 +430,71 @@ await step("17 popup: make a strong password", async () => {
   await evalIn(pop.sid, `document.getElementById('add-open').hidden = false; document.getElementById('add-open').click(); true`);
   await shot(pop.sid, "popup-add-and-make");
   return `made a ${pw.length}-character password`;
+});
+
+await step("17b \"Never for this site\", then \"Ask again here\" from the popup", async () => {
+  const s = await openTab(`${SITE}/`);
+  await waitFor(s.sid, `!!document.querySelector('#password')`);
+  await sleep(800);
+  await evalIn(s.sid, setValues([["#email", `never-${RUN}@example.test`], ["#password", "Never-Pass-4411"]]));
+  await evalIn(s.sid, `document.querySelector('#form').requestSubmit(); true`);
+  const p = await waitFrame("prompt.html", 12000);
+  await evalIn(p, `document.getElementById('never').click(); true`);
+  const tabId = await evalIn(swSession(), `chrome.tabs.query({ url: ${JSON.stringify(`${SITE}/*`)} }).then((ts) => ts[ts.length - 1].id)`);
+  const count = () => evalIn(pop.sid, `chrome.runtime.sendMessage({ t: "popup:state" }).then((r) => r.neverCount)`);
+  const before = await waitFor(pop.sid, `chrome.runtime.sendMessage({ t: "popup:state" }).then((r) => r.neverCount)`, 8000, "never list has the site");
+  // Same site again: no question this time.
+  await evalIn(s.sid, `location.reload(); true`).catch(() => {});
+  await sleep(1500);
+  s.sid = await waitSession((t) => t.targetId === s.targetId);
+  await waitFor(s.sid, `!!document.querySelector('#password')`);
+  await sleep(600);
+  await evalIn(s.sid, setValues([["#email", `never2-${RUN}@example.test`], ["#password", "Never-Pass-5522"]]));
+  await evalIn(s.sid, `document.querySelector('#form').requestSubmit(); true`);
+  await sleep(3000);
+  if (frameNow("prompt.html")()) throw new Error("asked to save on a never site");
+  await evalIn(pop.sid, `chrome.runtime.sendMessage({ t: "popup:never-undo", tabId: ${tabId} })`);
+  const after = await count();
+  if (!(after < before)) throw new Error(`never count ${before} -> ${after}`);
+  return `not asked on a never site; undo: ${before} -> ${after}`;
+});
+
+await step("17c deleting a login reaches the online copy", async () => {
+  const id = await evalIn(pop.sid, `chrome.runtime.sendMessage({ t: "popup:search", query: ${JSON.stringify(ADDED)} }).then((r) => r[0]?.id)`);
+  if (!id) throw new Error("login to delete not found");
+  // The list entry is a button; take the innermost one that names the login.
+  await evalIn(vault.sid, `[...document.querySelectorAll("button")].filter((b) => b.textContent.includes(${JSON.stringify(ADDED)})).pop().click(); true`);
+  await waitFor(vault.sid, `!!__t("Delete")`, 8000, "Delete button");
+  await evalIn(vault.sid, `__click("Delete")`);
+  await waitFor(vault.sid, `!!__t("Yes, delete")`, 5000, "confirm delete");
+  await evalIn(vault.sid, `__click("Yes, delete")`);
+  await waitFor(vault.sid, `!document.body.innerText.includes(${JSON.stringify(ADDED)})`, 8000, "gone from the vault tab");
+  // The next background sync (at most a minute) sends the deletion.
+  const flat = (x) => String(x).toLowerCase().replace(/-/g, "");
+  const onServer = `fetch("http://127.0.0.1:8787/v1/sync?since=0", { credentials: "include", headers: { "x-sns-client": "extension" } })
+    .then((r) => r.json()).then((d) => (d.records ?? []).find((r) => String(r.id).toLowerCase().replace(/-/g, "") === ${JSON.stringify(flat(id))}))
+    .then((r) => r && r.is_tombstone)`;
+  try {
+    await waitFor(vault.sid, onServer, 90000, "tombstone on the server");
+  } catch (e) {
+    const all = await evalIn(vault.sid, `fetch("http://127.0.0.1:8787/v1/sync?since=0", { credentials: "include", headers: { "x-sns-client": "extension" } }).then((r) => r.json()).then((d) => JSON.stringify((d.records ?? []).map((r) => [String(r.id).slice(0, 8), r.revision, r.is_tombstone])))`).catch((x) => x.message);
+    const alarm = await evalIn(vault.sid, `document.querySelector("details") ? (document.querySelector("details").open = true, document.body.innerText.slice(0, 500)) : "no alarm"`).catch((x) => x.message);
+    throw new Error(`${e.message} | wanted ${String(id).slice(0, 8)} | server: ${all} | ${String(alarm).replace(/\s+/g, " ")}`);
+  }
+  return "deleted here, tombstone on the online copy";
+});
+
+await step("17d Team: the organisation screen works in the extension", async () => {
+  await evalIn(vault.sid, `[...document.querySelectorAll("button.rail-item")].find((b) => b.textContent.includes("Team")).click(); true`);
+  // Either an organisation the account belongs to, or the "create one" screen — both load from the server.
+  const shown = await waitFor(
+    vault.sid,
+    `document.querySelector(".org-head h2")?.textContent || (document.body.innerText.includes("Use SNS Vault with your team") && "no organisation yet")`,
+    15000,
+    "team screen",
+  );
+  if (!(await evalIn(vault.sid, `document.body.innerText.includes("Have an invitation?")`))) throw new Error("no paste-an-invitation box");
+  return `shows: ${shown}`;
 });
 
 await step("18 a tab left open while the extension reloads stays quiet", async () => {

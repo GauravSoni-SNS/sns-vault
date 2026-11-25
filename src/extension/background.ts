@@ -86,6 +86,19 @@ async function addNever(url: string) {
   if (!list.includes(k)) await chrome.storage.local.set({ never: [...list, k] });
 }
 
+/** "Ask again here": take one site off the never-ask list. */
+async function removeNever(url: string) {
+  const site = siteOf(url)?.site;
+  if (!site) return;
+  const list = ((await chrome.storage.local.get("never")).never as string[] | undefined) ?? [];
+  const k = await neverKey(site, await deviceSecret());
+  await chrome.storage.local.set({ never: list.filter((x) => x !== k) });
+}
+
+async function neverCount(): Promise<number> {
+  return (((await chrome.storage.local.get("never")).never as string[] | undefined) ?? []).length;
+}
+
 // ------------------------------------------------------------ the vault's background page
 
 const KEEPALIVE_PAGE = "vault/keepalive.html";
@@ -291,6 +304,21 @@ async function onFillFocus(tabId: number, url: string) {
   await showFill(tabId);
 }
 
+/**
+ * Put a login into a tab — only if the tab is still on the site the password
+ * was released for. A fill can wait (a "confirm it's you", a slow vault) while
+ * the tab moves on to another site; the password must not follow it there
+ * (found 2026-10-15). The page script checks its own address again.
+ */
+async function sendFill(tabId: number, forUrl: string, username: string, password: string): Promise<boolean> {
+  const site = siteOf(forUrl)?.site;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!site || !tab?.url || siteOf(tab.url)?.site !== site) return false;
+  return chrome.tabs
+    .sendMessage<boolean>(tabId, { t: "fill:apply", username, password, site })
+    .then((applied) => applied !== false, () => false);
+}
+
 async function onFillChoose(tabId: number, id: string) {
   const f = await getFill(tabId);
   if (!f || f.view.kind !== "matches" || !f.view.matches.some((x) => x.id === id)) return;
@@ -298,7 +326,7 @@ async function onFillChoose(tabId: number, id: string) {
   const r = await askVault({ t: "vault:fill", id, url: f.url });
   if (r.ok && r.password !== undefined) {
     await hideFill(tabId);
-    await chrome.tabs.sendMessage(tabId, { t: "fill:apply", username: r.username ?? "", password: r.password }).catch(() => undefined);
+    await sendFill(tabId, f.url, r.username ?? "", r.password);
     return;
   }
   if (!r.ok && r.locked) {
@@ -349,7 +377,7 @@ async function onFillAdd(tabId: number, username: string, password: string): Pro
   const r = await askVault({ t: "vault:save", url: f.url, username, password });
   if (!r.ok) return r.locked ? "Your vault is locked. Unlock it first." : r.error;
   await hideFill(tabId);
-  await chrome.tabs.sendMessage(tabId, { t: "fill:apply", username, password }).catch(() => undefined);
+  await sendFill(tabId, f.url, username, password);
   return null;
 }
 
@@ -376,7 +404,7 @@ async function onConfirmDone(ok: boolean) {
   const r = await askVault({ t: "vault:fill", id: c.id, url: c.url });
   if (r.ok && r.password !== undefined) {
     await hideFill(c.tabId);
-    await chrome.tabs.sendMessage(c.tabId, { t: "fill:apply", username: r.username ?? "", password: r.password }).catch(() => undefined);
+    if (!(await sendFill(c.tabId, c.url, r.username ?? "", r.password))) return;
     const tab = await chrome.tabs.update(c.tabId, { active: true }).catch(() => undefined);
     if (tab?.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
     return;
@@ -395,7 +423,15 @@ async function activeTab(): Promise<{ id: number; url: string; site: string } | 
 async function popupState(): Promise<PopupState> {
   const tab = await activeTab();
   const made = (await allMade()).sort((a, b) => b.at - a.at).map((x) => ({ tabId: x.tabId, site: siteOf(x.url)?.site ?? "" }));
-  const base = { tab: tab && { id: tab.id, site: tab.site }, waiting: (await allPending()).length, made, matches: [] };
+  const base = {
+    tab: tab && { id: tab.id, site: tab.site },
+    waiting: (await allPending()).length,
+    made,
+    matches: [],
+    // The list holds keyed hashes, not names: it can say "this site" and "how many", never which.
+    neverHere: tab ? await isNever(tab.url) : false,
+    neverCount: await neverCount(),
+  };
   const r = await askVault({ t: "vault:status" });
   if (!r.ok || !r.state) return { ...base, vault: "starting", email: null };
   const s = r.state;
@@ -417,10 +453,8 @@ async function popupFill(tabId: number, id: string): Promise<PopupReply> {
   if (!tab?.url) return { ok: false, error: "That tab is gone." };
   const r = await askVault({ t: "vault:fill", id, url: tab.url });
   if (r.ok && r.password !== undefined) {
-    const sent = await chrome.tabs
-      .sendMessage(tabId, { t: "fill:apply", username: r.username ?? "", password: r.password })
-      .then(() => true, () => false);
-    return sent ? { ok: true } : { ok: false, error: "Reload the page, then try again." };
+    const sent = await sendFill(tabId, tab.url, r.username ?? "", r.password);
+    return sent ? { ok: true } : { ok: false, error: "The page changed. Reload it, then try again." };
   }
   return toPopup(r);
 }
@@ -534,6 +568,16 @@ chrome.runtime.onMessage.addListener((m: ToBackground | FillToBackground, sender
         return fromExtension ? toPopup(await askVault({ t: "vault:copy", id: m.id })) : null;
       case "popup:add":
         return fromExtension ? popupAdd(m.tabId, m.username, m.password) : null;
+      case "popup:never-undo": {
+        if (!fromExtension) return null;
+        const tab = await chrome.tabs.get(m.tabId).catch(() => null);
+        if (tab?.url) await removeNever(tab.url);
+        return { ok: true };
+      }
+      case "popup:never-clear":
+        if (!fromExtension) return null;
+        await chrome.storage.local.set({ never: [] });
+        return { ok: true };
       case "popup:open-vault":
         await openVault();
         return undefined;

@@ -1,0 +1,15 @@
+{
+  "appId": "legal.soniandsoni.snsvault",
+  "appName": "SNS Vault",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "http",
+    "hostname": "localhost",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": true
+  }
+}

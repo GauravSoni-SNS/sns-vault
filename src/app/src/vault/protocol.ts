@@ -368,9 +368,9 @@ export interface Api {
   guardedReveal: [{ id: string; mode: "open" | "unguard" }, { password: string; notes: string }];
   guardianSummary: [void, { guardians: number; guarded: number; needingRecoveryRewrap: number }];
   /** Website: seal the vault for this tab, so a refresh can reopen it. */
-  armResume: [{ tabKey: Uint8Array }, void];
+  armResume: [{ tabKey: Uint8Array; slot: string }, void];
   /** Website: reopen after a refresh with this tab's key; null when there is nothing to reopen. */
-  resumeTab: [{ tabKey: Uint8Array }, UnlockInfo | null];
+  resumeTab: [{ tabKey: Uint8Array; slot: string }, UnlockInfo | null];
   /** The open vault, described again for a page that reconnected (extension); null when locked. */
   resume: [void, UnlockInfo | null];
   /** New flow: register the email, then create the vault here, online from the start. */

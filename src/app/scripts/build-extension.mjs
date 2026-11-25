@@ -8,7 +8,7 @@
 // Run: npm run build:extension   (the WebAssembly core must already be built:
 // npm run build, or node scripts/build-core.mjs)
 
-import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
@@ -32,6 +32,21 @@ mkdirSync(out, { recursive: true });
 //    SNS_EXTENSION_API_BASE to the production address (https://<domain>/api/v1),
 //    and that server's ALLOWED_ORIGINS must list chrome-extension://<the extension's id>.
 process.env.VITE_API_BASE = process.env.SNS_EXTENSION_API_BASE ?? "http://127.0.0.1:8787/v1";
+// A release must talk to its server over https. Plain http is allowed only to
+// this computer (development), never to a real address.
+const apiUrl = new URL(process.env.VITE_API_BASE);
+const local = ["127.0.0.1", "localhost", "[::1]"].includes(apiUrl.hostname);
+if (apiUrl.protocol !== "https:" && !local) {
+  console.error(`SNS_EXTENSION_API_BASE must be https:// for a real server (got ${apiUrl.origin}).`);
+  process.exit(1);
+}
+// Invitation links point at the public website (the only address anyone else can
+// open). Development default: this computer's website.
+process.env.VITE_PUBLIC_SITE = process.env.SNS_PUBLIC_SITE ?? "http://127.0.0.1:5180/";
+if (new URL(process.env.VITE_PUBLIC_SITE).protocol !== "https:" && !["127.0.0.1", "localhost"].includes(new URL(process.env.VITE_PUBLIC_SITE).hostname)) {
+  console.error("SNS_PUBLIC_SITE must be https:// for a real website.");
+  process.exit(1);
+}
 console.log(`› vault app (server: ${process.env.VITE_API_BASE})`);
 await build({
   root: app,
@@ -73,7 +88,15 @@ for (const s of scripts) {
 }
 
 // 3. Static files.
-for (const f of ["manifest.json", "prompt.html", "prompt.css", "popup.html", "popup.css", "fill.html", "fill.css"]) cpSync(join(ext, f), join(out, f));
+for (const f of ["prompt.html", "prompt.css", "popup.html", "popup.css", "fill.html", "fill.css"]) cpSync(join(ext, f), join(out, f));
+// The manifest asks for host access to the vault's own server only — not to
+// every website. The page script still runs on every site (content_scripts),
+// which is what saving and filling need; it never needs to fetch from them.
+const manifest = JSON.parse(readFileSync(join(ext, "manifest.json"), "utf8"));
+manifest.host_permissions = [`${apiUrl.origin}/*`];
+if (process.env.SNS_EXTENSION_VERSION) manifest.version = process.env.SNS_EXTENSION_VERSION;
+writeFileSync(join(out, "manifest.json"), `${JSON.stringify(manifest, null, 2)}
+`);
 mkdirSync(join(out, "icons"));
 for (const f of ["favicon-32.png", "icon-192.png", "icon-512.png"]) cpSync(join(app, "public", f), join(out, "icons", f));
 

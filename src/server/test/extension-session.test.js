@@ -9,9 +9,10 @@ import { after, before, describe, it } from "node:test";
 const WEB = "http://localhost:5173";
 const EXT = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
 const OTHER_EXT = "chrome-extension://ponmlkjihgfedcbaponmlkjihgfedcba";
+const DESKTOP = "http://tauri.localhost";
 
 // Config is read when the app module loads, so set the allow-list first.
-process.env.ALLOWED_ORIGINS = `${WEB},${EXT}`;
+process.env.ALLOWED_ORIGINS = `${WEB},${EXT},${DESKTOP}`;
 process.env.SNS_REGISTER_LIMIT_PER_HOUR ??= "500";
 process.env.SNS_ACCOUNT_KEY_LIMIT ??= "200";
 const { buildApp } = await import("../src/app.js");
@@ -98,6 +99,16 @@ describe("extension sessions", () => {
     // Without the header, or with a web Origin next to it, it is not the extension.
     assert.equal(await noOrigin({}), false);
     assert.equal(await noOrigin({ origin: WEB, "x-sns-client": "extension" }), false);
+  });
+
+  it("the desktop app gets its own cross-site cookie, which no other origin reads", async () => {
+    const set = await registerFrom(DESKTOP);
+    assert.match(set[0], /^sns_session_app=/);
+    assert.match(lastRaw[0], /SameSite=None/i);
+    assert.match(lastRaw[0], /;\s*Secure/i);
+    assert.equal(await sessionOf(DESKTOP, set[0]), true);
+    assert.equal(await sessionOf(WEB, set[0]), false);
+    assert.equal(await sessionOf(EXT, set[0]), false);
   });
 
   it("a sign-in from the website sets the website's cookie", async () => {

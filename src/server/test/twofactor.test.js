@@ -120,11 +120,14 @@ describe("two-step sign-in", () => {
   it("refuses a code that has already been used", async () => {
     const acct = await registered();
     const { secret } = await enableTwoFactor(acct.cookie);
+    // One code, computed once: computing "the next step's code" twice can land
+    // in two different 30 s steps on a slow database, and then it is a new code.
+    const code = totp(secret, 1);
     const t1 = json(await ceremony("key_login", acct.label, acct.key)).ticket;
-    assert.equal((await app.inject({ method: "POST", url: "/v1/auth/2fa/verify", payload: { ticket: t1, code: totp(secret, 1) } })).statusCode, 200);
+    assert.equal((await app.inject({ method: "POST", url: "/v1/auth/2fa/verify", payload: { ticket: t1, code } })).statusCode, 200);
     const t2 = json(await ceremony("key_login", acct.label, acct.key)).ticket;
     assert.equal(
-      (await app.inject({ method: "POST", url: "/v1/auth/2fa/verify", payload: { ticket: t2, code: totp(secret, 1) } })).statusCode,
+      (await app.inject({ method: "POST", url: "/v1/auth/2fa/verify", payload: { ticket: t2, code } })).statusCode,
       401,
       "the same code signed in twice",
     );
