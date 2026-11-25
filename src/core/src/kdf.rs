@@ -126,6 +126,10 @@ pub mod labels {
     /// Encrypts device names in the roster, so the server never learns them.
     pub const DEVICE_NAMES: &str = "sns_vault/v1/device-names";
     pub const LOCAL_SETTINGS: &str = "sns_vault/v1/local-settings";
+    /// The X25519 secret others seal shared-vault keys to. From the guard key,
+    /// so every device that opens the vault has the same one, and it survives a
+    /// vault-key rotation (which re-seals the guard key, not replaces it).
+    pub const SHARING: &str = "sns_vault/v1/sharing";
     /// Prefix; the device id is appended, so each device gets its own key.
     pub const DEVICE: &str = "sns_vault/v1/device";
 }

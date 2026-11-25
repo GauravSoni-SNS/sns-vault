@@ -66,6 +66,21 @@ pub fn seal(recipient_pub: &[u8; 32], context: &[u8], msg: &[u8]) -> Result<Vec<
     Ok(out)
 }
 
+/// [`open`] for a recipient holding a bare X25519 secret rather than a device's
+/// keys — a person's sharing key ([`crate::shared`]).
+pub fn open_with_secret(secret: &StaticSecret, context: &[u8], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+    if sealed.len() < OVERHEAD || sealed.len() > MAX_SEALED {
+        return Err(VaultError::Malformed("sealed message length"));
+    }
+    let mut eph_pub = [0u8; 32];
+    eph_pub.copy_from_slice(&sealed[..32]);
+    let mut nonce = [0u8; NONCE_LEN];
+    nonce.copy_from_slice(&sealed[32..32 + NONCE_LEN]);
+    let shared = device::dh(secret, &eph_pub)?;
+    let key = derive(&shared, &eph_pub, &PublicKey::from(secret).to_bytes(), context)?;
+    aead::open(&key, &nonce, context, &sealed[32 + NONCE_LEN..])
+}
+
 pub fn open(recipient: &DeviceKeys, context: &[u8], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     if sealed.len() < OVERHEAD || sealed.len() > MAX_SEALED {
         return Err(VaultError::Malformed("sealed message length"));

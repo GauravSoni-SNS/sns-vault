@@ -62,6 +62,25 @@ pub struct SaveResult {
     pub envelope: Vec<u8>,
 }
 
+/// A new shared vault, as the server stores it.
+#[wasm_bindgen(getter_with_clone)]
+#[derive(Clone)]
+pub struct SharedCreatedResult {
+    pub id: String,
+    pub generation: u16,
+    pub grant: Vec<u8>,
+    pub name: Vec<u8>,
+}
+
+/// A shared vault's new key generation: this person's grant and every item re-sealed.
+#[wasm_bindgen(getter_with_clone)]
+#[derive(Clone)]
+pub struct SharedRotated {
+    pub generation: u16,
+    pub grant: Vec<u8>,
+    pub items: Vec<SaveResult>,
+}
+
 #[wasm_bindgen]
 impl VaultHandle {
     /// Create a vault. `passphrase` is UTF-8 bytes; it is zeroized before return,
@@ -613,6 +632,133 @@ impl VaultHandle {
     pub fn reveal(&self, id: &str) -> Result<String, JsError> {
         let id = id_from_text(id).map_err(js_err)?;
         self.inner.reveal(&id).map(str::to_owned).map_err(js_err)
+    }
+
+    // ---------------------------------------------------------------- shared vaults
+    //
+    // docs/ORGANIZATIONS_PLAN.md, layer 2. Ids are canonical UUID text, keys and
+    // sealed blobs are bytes. As for personal items, only `sharedReveal` returns a password.
+
+    /// This person's sharing public key (32 bytes), published so others can grant to it.
+    #[wasm_bindgen(js_name = sharingPublicKey)]
+    pub fn sharing_public_key(&self) -> Result<Vec<u8>, JsError> {
+        Ok(self.inner.sharing_public_key().map_err(js_err)?.to_vec())
+    }
+
+    /// "xxxx xxxx xxxx xxxx" for a sharing public key, for two people to compare.
+    #[wasm_bindgen(js_name = sharingFingerprint)]
+    pub fn sharing_fingerprint(public_key: &[u8]) -> Result<String, JsError> {
+        let k: [u8; 32] = public_key.try_into().map_err(|_| js_err(VaultError::InvalidInput("public key length")))?;
+        Ok(crate::shared::fingerprint(&k))
+    }
+
+    #[wasm_bindgen(js_name = sharedCreate)]
+    pub fn shared_create(&mut self, name: &str, now_ms: f64) -> Result<SharedCreatedResult, JsError> {
+        let c = self.inner.shared_create(name, ms(now_ms)).map_err(js_err)?;
+        Ok(SharedCreatedResult { id: id_to_text(&c.id), generation: c.generation, grant: c.grant, name: c.name })
+    }
+
+    #[wasm_bindgen(js_name = sharedLoadKey)]
+    pub fn shared_load_key(&mut self, id: &str, generation: u16, grant: &[u8]) -> Result<(), JsError> {
+        let id = id_from_text(id).map_err(js_err)?;
+        self.inner.shared_load_key(&id, generation, grant).map_err(js_err)
+    }
+
+    /// The current key sealed for `recipient` (their sharing public key). Returns the grant; its generation is `sharedGeneration`.
+    #[wasm_bindgen(js_name = sharedGrant)]
+    pub fn shared_grant(&self, id: &str, recipient: &[u8]) -> Result<Vec<u8>, JsError> {
+        let id = id_from_text(id).map_err(js_err)?;
+        let k: [u8; 32] = recipient.try_into().map_err(|_| js_err(VaultError::InvalidInput("public key length")))?;
+        Ok(self.inner.shared_grant(&id, &k).map_err(js_err)?.1)
+    }
+
+    #[wasm_bindgen(js_name = sharedGeneration)]
+    pub fn shared_generation(&self, id: &str) -> Result<u16, JsError> {
+        let id = id_from_text(id).map_err(js_err)?;
+        self.inner.shared_generation(&id).map_err(js_err)
+    }
+
+    /// New key generation. Returns the grant for this person; the re-sealed items
+    /// come from `sharedRotatedItems` on the result.
+    #[wasm_bindgen(js_name = sharedRotate)]
+    pub fn shared_rotate(&mut self, id: &str) -> Result<SharedRotated, JsError> {
+        let id = id_from_text(id).map_err(js_err)?;
+        let (generation, grant, items) = self.inner.shared_rotate(&id).map_err(js_err)?;
+        Ok(SharedRotated {
+            generation,
+            grant,
+            items: items
+                .into_iter()
+                .map(|s| SaveResult { id: id_to_text(&s.id), revision: s.revision as f64, envelope: s.envelope })
+                .collect(),
+        })
+    }
+
+    #[wasm_bindgen(js_name = sharedSealName)]
+    pub fn shared_seal_name(&self, id: &str, name: &str) -> Result<Vec<u8>, JsError> {
+        let id = id_from_text(id).map_err(js_err)?;
+        Ok(self.inner.shared_seal_name(&id, name).map_err(js_err)?.1)
+    }
+
+    #[wasm_bindgen(js_name = sharedOpenName)]
+    pub fn shared_open_name(&self, id: &str, generation: u16, sealed: &[u8]) -> Result<String, JsError> {
+        let id = id_from_text(id).map_err(js_err)?;
+        self.inner.shared_open_name(&id, generation, sealed).map_err(js_err)
+    }
+
+    #[wasm_bindgen(js_name = sharedLoadItem)]
+    pub fn shared_load_item(&mut self, id: &str, item_id: &str, revision: f64, generation: u16, envelope: &[u8]) -> Result<(), JsError> {
+        let id = id_from_text(id).map_err(js_err)?;
+        let item_id = id_from_text(item_id).map_err(js_err)?;
+        self.inner.shared_load_item(&id, &item_id, ms(revision), generation, envelope).map_err(js_err)
+    }
+
+    #[wasm_bindgen(js_name = sharedSave)]
+    pub fn shared_save(&mut self, id: &str, item_id: Option<String>, input: JsValue, now_ms: f64) -> Result<SaveResult, JsError> {
+        let id = id_from_text(id).map_err(js_err)?;
+        let item_id = item_id.as_deref().map(id_from_text).transpose().map_err(js_err)?;
+        let input: RecordInput =
+            serde_wasm_bindgen::from_value(input).map_err(|_| js_err(VaultError::InvalidInput("record fields")))?;
+        let saved = self.inner.shared_save(&id, item_id, &input, ms(now_ms)).map_err(js_err)?;
+        Ok(SaveResult { id: id_to_text(&saved.id), revision: saved.revision as f64, envelope: saved.envelope })
+    }
+
+    /// Remove an item here; returns the revision for its tombstone.
+    #[wasm_bindgen(js_name = sharedRemove)]
+    pub fn shared_remove(&mut self, id: &str, item_id: &str) -> Result<f64, JsError> {
+        let id = id_from_text(id).map_err(js_err)?;
+        let item_id = id_from_text(item_id).map_err(js_err)?;
+        Ok(self.inner.shared_remove(&id, &item_id).map_err(js_err)? as f64)
+    }
+
+    #[wasm_bindgen(js_name = sharedSearch)]
+    pub fn shared_search(&self, id: &str, query: &str) -> Result<JsValue, JsError> {
+        let id = id_from_text(id).map_err(js_err)?;
+        serde_wasm_bindgen::to_value(&self.inner.shared_search(&id, query).map_err(js_err)?)
+            .map_err(|_| js_err(VaultError::Malformed("serialization")))
+    }
+
+    #[wasm_bindgen(js_name = sharedView)]
+    pub fn shared_view(&self, id: &str, item_id: &str) -> Result<JsValue, JsError> {
+        let id = id_from_text(id).map_err(js_err)?;
+        let item_id = id_from_text(item_id).map_err(js_err)?;
+        let v = self.inner.shared_view(&id, &item_id).map_err(js_err)?;
+        serde_wasm_bindgen::to_value(&v).map_err(|_| js_err(VaultError::Malformed("serialization")))
+    }
+
+    /// The only call that moves a shared password out of the core.
+    #[wasm_bindgen(js_name = sharedReveal)]
+    pub fn shared_reveal(&self, id: &str, item_id: &str) -> Result<String, JsError> {
+        let id = id_from_text(id).map_err(js_err)?;
+        let item_id = id_from_text(item_id).map_err(js_err)?;
+        self.inner.shared_reveal(&id, &item_id).map(str::to_owned).map_err(js_err)
+    }
+
+    #[wasm_bindgen(js_name = sharedForget)]
+    pub fn shared_forget(&mut self, id: &str) -> Result<(), JsError> {
+        let id = id_from_text(id).map_err(js_err)?;
+        self.inner.shared_forget(&id);
+        Ok(())
     }
 
     // ---------------------------------------------------------------- documents

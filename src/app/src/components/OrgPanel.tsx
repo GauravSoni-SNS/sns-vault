@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../vault/api";
+import { SharedVaults } from "./SharedVaults";
 
 // Team: SNS Vault for organisations (docs/ORGANIZATIONS_PLAN.md, layer 1).
 // The organisation, its plan and seats, its people, invitations and the
@@ -165,13 +166,7 @@ export function OrgPanel({ joinToken: linkToken, onJoined }: { joinToken: string
           <Plans org={detail} onChanged={refresh} />
           <People org={detail} onChanged={refresh} />
           {rank[detail.role] >= rank.admin && <Invites org={detail} onChanged={refresh} />}
-          <div className="card">
-            <h3>Shared passwords</h3>
-            <p className="muted">
-              Next step: shared vaults — folders of passwords your team opens together, locked so that only the people
-              you choose can read them. Not even SNS Vault, and not admins who are not in them.
-            </p>
-          </div>
+          <SharedVaults orgId={detail.id} isAdmin={rank[detail.role] >= rank.admin} />
           {rank[detail.role] >= rank.admin && <Activity orgId={detail.id} />}
           <Danger org={detail} onLeft={refresh} />
           <PasteInvite onToken={setPasted} />

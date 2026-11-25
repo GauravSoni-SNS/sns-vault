@@ -51,6 +51,7 @@ import { checkHealth } from "./health";
 import { canFill, decideSave, lookalikeOf, siteOf, titleFor } from "./logins";
 import * as integrity from "./integrity";
 import * as sync from "./sync";
+import * as sharedSync from "./shared-sync";
 import * as store from "./storage";
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -132,6 +133,7 @@ function emit(event: Event): void {
 /** Zeroize and drop the session. Safe to call when already locked. */
 function lock(reason: LockReason | null): void {
   stopTicker();
+  sharedSync.reset();
   const v = vault;
   vault = null;
   warned = false;
@@ -177,6 +179,12 @@ async function autoSync(): Promise<void> {
   if (!vault || integrityFault || !(await sync.isAuthenticated())) return;
   await ensureLinked();
   syncSoon();
+  // Shared vaults ride along: what teammates changed shows up without a click.
+  const v = vault;
+  void sharedSync
+    .refresh(v)
+    .then((changed) => changed && emit({ event: "changed" }))
+    .catch(() => undefined);
 }
 
 /**
@@ -1103,6 +1111,70 @@ const handlers: { [M in Method]: Handler<M> } = {
     if (!view.guarded) return view;
     const info = v.guardedInfo(id) as { dual: boolean } | null;
     return { ...view, dual: info?.dual ?? false };
+  },
+
+  // ---------------------------------------------------------------- shared vaults
+
+  async sharedRefresh() {
+    const v = requireVault();
+    await sharedSync.refresh(v);
+    return sharedSync.list(v);
+  },
+
+  async sharedCreate({ orgId, name }) {
+    return { id: await sharedSync.create(requireVault(), orgId, name) };
+  },
+
+  sharedItems({ sharedId, query }) {
+    return requireVault().sharedSearch(sharedId, query) as Summary[];
+  },
+
+  sharedView({ sharedId, id }) {
+    return requireVault().sharedView(sharedId, id) as RecordView;
+  },
+
+  sharedReveal({ sharedId, id }) {
+    const v = requireVault();
+    if (presence.enabled && Date.now() > presenceUntil) throw new Error(PRESENCE_REQUIRED);
+    return v.sharedReveal(sharedId, id);
+  },
+
+  async sharedSave({ sharedId, id, input }) {
+    const out = await sharedSync.save(requireVault(), sharedId, id, input);
+    emit({ event: "changed" });
+    return out;
+  },
+
+  async sharedRemove({ sharedId, id }) {
+    await sharedSync.remove(requireVault(), sharedId, id);
+    emit({ event: "changed" });
+  },
+
+  async sharedPeople({ sharedId }) {
+    requireVault();
+    return sharedSync.people(sharedId);
+  },
+
+  async sharedGrant({ sharedId, userId, canManage }) {
+    await sharedSync.grant(requireVault(), sharedId, userId, canManage);
+  },
+
+  async sharedRevoke({ sharedId, userId }) {
+    await sharedSync.revoke(requireVault(), sharedId, userId);
+  },
+
+  async sharedRotate({ sharedId }) {
+    await sharedSync.rotate(requireVault(), sharedId);
+  },
+
+  async sharedDelete({ sharedId }) {
+    requireVault();
+    await sharedSync.destroy(sharedId);
+    await sharedSync.refresh(requireVault());
+  },
+
+  sharingFingerprint() {
+    return VaultHandle.sharingFingerprint(requireVault().sharingPublicKey());
   },
 
   async accountLabel() {

@@ -30,6 +30,7 @@ import * as twoFactor from "./twofactor.js";
 import { bumpCursor, many, one, query, setRequestUser, tx } from "./db.js";
 import { accountBucket, consume, ipBucket } from "./ratelimit.js";
 import { registerOrgRoutes } from "./orgs.js";
+import { registerSharedRoutes } from "./shared.js";
 
 const b64 = z.string().max(16 * 1024 * 1024).regex(/^[A-Za-z0-9+/=_-]*$/, "expected base64");
 const uuid = z.string().uuid();
@@ -1153,4 +1154,5 @@ export async function registerRoutes(app) {
 
   // ------------------------------------------------------------ organisations
   await registerOrgRoutes(app, { requireAuth });
+  await registerSharedRoutes(app, { requireAuth });
 }

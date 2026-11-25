@@ -183,9 +183,21 @@ pub fn seal(
     key_generation: u16,
     record: &Record,
 ) -> Result<Vec<u8>> {
+    seal_with_aad(record_key, &aad::record(vault_id, record_id, revision, key_generation), record_id, revision, key_generation, record)
+}
+
+/// [`seal`] under a caller-built AAD — a shared vault's item uses its own tag
+/// and the shared vault's id ([`crate::shared`]). Same envelope.
+pub(crate) fn seal_with_aad(
+    record_key: &[u8; 32],
+    aad: &[u8],
+    record_id: &[u8; 16],
+    revision: u64,
+    key_generation: u16,
+    record: &Record,
+) -> Result<Vec<u8>> {
     let plaintext = record.encode_padded()?;
-    let aad = aad::record(vault_id, record_id, revision, key_generation);
-    let (nonce, ct) = aead::seal(record_key, &aad, &plaintext)?;
+    let (nonce, ct) = aead::seal(record_key, aad, &plaintext)?;
 
     let mut w = Writer::with_capacity(ct.len() + 128);
     w.map(ENVELOPE_FIELDS)
@@ -255,6 +267,19 @@ pub fn open(
     expected_generation: u16,
     envelope: &[u8],
 ) -> Result<Record> {
+    let aad = aad::record(vault_id, expected_id, expected_revision, expected_generation);
+    open_with_aad(record_key, &aad, expected_id, expected_revision, expected_generation, envelope)
+}
+
+/// [`open`] under a caller-built AAD (see [`seal_with_aad`]).
+pub(crate) fn open_with_aad(
+    record_key: &[u8; 32],
+    aad: &[u8],
+    expected_id: &[u8; 16],
+    expected_revision: u64,
+    expected_generation: u16,
+    envelope: &[u8],
+) -> Result<Record> {
     let env = parse(envelope)?;
     if env.format_version != u64::from(aad::FORMAT_VERSION) || env.cipher_id != CIPHER_XCHACHA20_POLY1305 {
         return Err(VaultError::UnsupportedVersion);
@@ -267,8 +292,7 @@ pub fn open(
     {
         return Err(VaultError::AuthenticationFailed);
     }
-    let aad = aad::record(vault_id, expected_id, expected_revision, expected_generation);
-    let plaintext = aead::open(record_key, &env.nonce, &aad, env.ciphertext)?;
+    let plaintext = aead::open(record_key, &env.nonce, aad, env.ciphertext)?;
     Record::decode_padded(&plaintext)
 }
 

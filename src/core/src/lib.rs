@@ -38,6 +38,7 @@ pub mod rng;
 pub mod sealbox;
 pub mod secret;
 pub mod session;
+pub mod shared;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm;

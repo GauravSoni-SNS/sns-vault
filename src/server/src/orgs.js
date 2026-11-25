@@ -16,7 +16,7 @@ import { accountBucket, consume } from "./ratelimit.js";
 
 const uuid = z.string().uuid();
 const PLANS = ["basic", "standard", "pro"];
-const RANK = { member: 1, admin: 2, owner: 3 };
+export const RANK = { member: 1, admin: 2, owner: 3 };
 
 /** The activity log's whole vocabulary. Anything else is a programming error. */
 export const ORG_EVENTS = new Set([
@@ -32,6 +32,11 @@ export const ORG_EVENTS = new Set([
   "member.reactivated",
   "member.removed",
   "member.left",
+  "shared.created",
+  "shared.granted",
+  "shared.revoked",
+  "shared.rotated",
+  "shared.deleted",
 ]);
 
 const fail = (statusCode, message, extra = {}) => Object.assign(new Error(message), { statusCode, ...extra });
@@ -39,7 +44,7 @@ const notFound = () => fail(404, "not found");
 const hashToken = (token) => createHash("sha256").update(token, "utf8").digest();
 const seatLimit = (plan) => config.plans[plan]?.seats ?? null;
 
-async function logEvent(client, orgId, actorId, event, targetId = null, detail = null) {
+export async function logEvent(client, orgId, actorId, event, targetId = null, detail = null) {
   if (!ORG_EVENTS.has(event)) throw new Error(`unknown organisation event ${event}`);
   await client.query(
     `INSERT INTO org_audit (id, org_id, actor_id, event, target_id, detail) VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -48,7 +53,7 @@ async function logEvent(client, orgId, actorId, event, targetId = null, detail =
 }
 
 /** The caller's membership, or 404 — "not a member" and "no such organisation" look the same. */
-async function membership(orgId, userId) {
+export async function membership(orgId, userId) {
   const row = await one(
     `SELECT o.id, o.name, o.plan, o.created_at, m.role, m.status
        FROM organizations o JOIN org_members m ON m.org_id = o.id
@@ -59,7 +64,7 @@ async function membership(orgId, userId) {
   return row;
 }
 
-async function requireRole(orgId, userId, least) {
+export async function requireRole(orgId, userId, least) {
   const m = await membership(orgId, userId);
   if (RANK[m.role] < RANK[least]) throw fail(403, `only an ${least === "owner" ? "owner" : "admin"} can do that`);
   return m;
@@ -336,6 +341,15 @@ export async function registerOrgRoutes(app, { requireAuth }) {
       if (!leaving && me.role !== "owner" && t.role !== "member") throw fail(403, "only an owner can remove an admin or an owner");
       if (t.role === "owner") await assertOwnerRemains(client, id, target);
       await logEvent(client, id, userId, leaving ? "member.left" : "member.removed", target);
+      // Their copies of every shared vault key in this organisation go too, and
+      // those vaults are marked for a key change (what they held still opens
+      // what was saved before; nothing saved after the change).
+      const lost = await client.query(
+        `DELETE FROM shared_vault_grants WHERE user_id = $2 AND shared_id IN (SELECT id FROM shared_vaults WHERE org_id = $1) RETURNING shared_id`,
+        [id, target],
+      );
+      const ids = [...new Set(lost.rows.map((r) => r.shared_id))];
+      if (ids.length) await client.query(`UPDATE shared_vaults SET rotation_due = true WHERE id = ANY($1::uuid[])`, [ids]);
       await client.query(`DELETE FROM org_members WHERE org_id = $1 AND user_id = $2`, [id, target]);
     });
     return { ok: true };

@@ -6,6 +6,8 @@
 // path by which an envelope reaches the page.
 
 import type { SaveDecision } from "./logins";
+import type { SharedInfo, SharedPerson } from "./shared-sync";
+export type { SharedInfo, SharedPerson } from "./shared-sync";
 
 export type KdfProfile = "desktop" | "mobile";
 
@@ -253,6 +255,27 @@ export interface Api {
   search: [{ query: string }, Summary[]];
   /** The email (account name) this vault's online copy is under, once open; null if none. */
   accountLabel: [void, string | null];
+  // ---- shared vaults (docs/ORGANIZATIONS_PLAN.md, layer 2)
+  /** Shared vaults this person can open, after fetching what changed. */
+  sharedRefresh: [void, SharedInfo[]];
+  sharedCreate: [{ orgId: string; name: string }, { id: string }];
+  sharedItems: [{ sharedId: string; query: string }, Summary[]];
+  sharedView: [{ sharedId: string; id: string }, RecordView];
+  /** The only verb that returns a shared password; "confirm it's you" applies. */
+  sharedReveal: [{ sharedId: string; id: string }, string];
+  sharedSave: [{ sharedId: string; id?: string; input: RecordInput }, { id: string; revision: number }];
+  sharedRemove: [{ sharedId: string; id: string }, void];
+  sharedPeople: [
+    { sharedId: string },
+    { members: Array<{ userId: string; email: string | null; canManage: boolean; you: boolean }>; others: SharedPerson[]; rotationDue: boolean },
+  ];
+  sharedGrant: [{ sharedId: string; userId: string; canManage: boolean }, void];
+  /** Take someone's access away and change the key straight after. */
+  sharedRevoke: [{ sharedId: string; userId: string }, void];
+  sharedRotate: [{ sharedId: string }, void];
+  sharedDelete: [{ sharedId: string }, void];
+  /** This person's sharing-key fingerprint, to compare with others. */
+  sharingFingerprint: [void, string];
   view: [{ id: string }, RecordView];
   reveal: [{ id: string }, string];
   save: [{ id?: string; input: RecordInput }, { id: string; revision: number }];

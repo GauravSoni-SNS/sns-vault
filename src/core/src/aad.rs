@@ -43,10 +43,12 @@ pub enum ContextTag {
     /// reopen the vault after a refresh without the passphrase (owner decision
     /// 2026-10-13). Bound to the vault and its key generation.
     SessionResume = 0x0F,
+    SharedItem = 0x10,
+    SharedName = 0x11,
 }
 
 impl ContextTag {
-    pub const ALL: [ContextTag; 15] = [
+    pub const ALL: [ContextTag; 17] = [
         Self::Record,
         Self::WrappedVek,
         Self::FileChunk,
@@ -62,6 +64,8 @@ impl ContextTag {
         Self::DeviceName,
         Self::LocalSetting,
         Self::SessionResume,
+        Self::SharedItem,
+        Self::SharedName,
     ];
 
     /// Fixed width of `context_extra` for this tag.
@@ -177,6 +181,21 @@ pub fn local_setting(vault_id: &[u8; 16], label: &str) -> Vec<u8> {
 /// from before a rotation does not open the rotated vault.
 pub fn session_resume(vault_id: &[u8; 16], key_generation: u16) -> Vec<u8> {
     build(ContextTag::SessionResume, vault_id, vault_id, u64::from(key_generation), key_generation, &[])
+}
+
+/// `0x10` — an item in a shared vault (docs/ORGANIZATIONS_PLAN.md, layer 2).
+///
+/// The same shape as a personal record, with the shared vault's id where the
+/// vault id goes and its own tag: a shared item can never be presented as a
+/// personal record, or the other way round, even under a key that opens both.
+pub fn shared_item(shared_id: &[u8; 16], item_id: &[u8; 16], revision: u64, key_generation: u16) -> Vec<u8> {
+    build(ContextTag::SharedItem, shared_id, item_id, revision, key_generation, &[])
+}
+
+/// `0x11` — a shared vault's name, sealed under its key. Bound to the shared
+/// vault and the key generation, so a name cannot be moved to another one.
+pub fn shared_name(shared_id: &[u8; 16], key_generation: u16) -> Vec<u8> {
+    build(ContextTag::SharedName, shared_id, shared_id, 0, key_generation, &[])
 }
 
 /// `0x07` — the VEK wrapped under a recovery key.

@@ -42,6 +42,8 @@ pub struct Session {
     file_kek: Key,
     records: BTreeMap<[u8; 16], Entry>,
     files: BTreeMap<[u8; 16], FileEntry>,
+    /// Shared vaults this person holds a key for (docs/ORGANIZATIONS_PLAN.md).
+    shared: BTreeMap<[u8; 16], SharedVault>,
     /// The vault identity key (signs manifests) and the guard key (the vault-side
     /// half of every guarded item). Present on every open session: a vault that
     /// predates them gets them on its first unlock.
@@ -573,6 +575,7 @@ impl Session {
             file_kek,
             records: BTreeMap::new(),
             files: BTreeMap::new(),
+            shared: BTreeMap::new(),
             secrets,
             header_dirty,
         })
@@ -590,6 +593,7 @@ impl Session {
             drop(entry); // Record is ZeroizeOnDrop
         }
         self.files.clear();
+        self.shared.clear(); // keys and decrypted items, all ZeroizeOnDrop
         self.record_key.wipe();
         self.file_kek.wipe();
         self.secrets.gk.wipe();
@@ -1074,6 +1078,212 @@ impl Session {
             .collect();
         out.sort_by(|a, b| a.filename.to_lowercase().cmp(&b.filename.to_lowercase()).then(a.id.cmp(&b.id)));
         out
+    }
+}
+
+// ---------------------------------------------------------------- shared vaults
+//
+// docs/ORGANIZATIONS_PLAN.md, layer 2; the cryptography is in `crate::shared`.
+// A shared vault's keys (one per generation) and its decrypted items live here,
+// beside the personal ones, and are wiped with them. As with personal items, a
+// password leaves the core only through `shared_reveal`.
+
+pub(crate) struct SharedVault {
+    keys: BTreeMap<u16, Key>,
+    current: u16,
+    items: BTreeMap<[u8; 16], Entry>,
+}
+
+/// A new shared vault: its id, first generation, the key sealed for its creator
+/// and its sealed name — everything the server stores for it.
+pub struct SharedCreated {
+    pub id: [u8; 16],
+    pub generation: u16,
+    pub grant: Vec<u8>,
+    pub name: Vec<u8>,
+}
+
+impl Session {
+    fn sharing_secret(&self) -> Result<x25519_dalek::StaticSecret> {
+        crate::shared::sharing_secret(&self.secrets.gk, &self.header.vault_id)
+    }
+
+    /// The public half of this person's sharing key: what others seal shared-vault keys to.
+    pub fn sharing_public_key(&self) -> Result<[u8; 32]> {
+        Ok(crate::shared::sharing_public(&self.sharing_secret()?))
+    }
+
+    fn shared(&self, id: &[u8; 16]) -> Result<&SharedVault> {
+        self.shared.get(id).ok_or(VaultError::NotFound)
+    }
+
+    fn shared_key(&self, id: &[u8; 16], generation: u16) -> Result<&Key> {
+        self.shared(id)?.keys.get(&generation).ok_or(VaultError::NotFound)
+    }
+
+    pub fn shared_create(&mut self, name: &str, now_ms: u64) -> Result<SharedCreated> {
+        let id = rng::uuid_v7(now_ms)?;
+        let key = crate::shared::new_key()?;
+        let grant = crate::shared::grant(&self.sharing_public_key()?, &id, 1, &key)?;
+        let sealed_name = crate::shared::seal_name(&key, &id, 1, name)?;
+        let mut keys = BTreeMap::new();
+        keys.insert(1, key);
+        self.shared.insert(id, SharedVault { keys, current: 1, items: BTreeMap::new() });
+        Ok(SharedCreated { id, generation: 1, grant, name: sealed_name })
+    }
+
+    /// Open a key someone granted to this person. The newest generation held is the one new items use.
+    pub fn shared_load_key(&mut self, id: &[u8; 16], generation: u16, grant: &[u8]) -> Result<()> {
+        let key = crate::shared::open_grant(&self.sharing_secret()?, id, generation, grant)?;
+        let v = self
+            .shared
+            .entry(*id)
+            .or_insert_with(|| SharedVault { keys: BTreeMap::new(), current: generation, items: BTreeMap::new() });
+        v.keys.insert(generation, key);
+        v.current = v.current.max(generation);
+        Ok(())
+    }
+
+    /// Seal the current key of a shared vault for another member.
+    pub fn shared_grant(&self, id: &[u8; 16], recipient_public: &[u8; 32]) -> Result<(u16, Vec<u8>)> {
+        let v = self.shared(id)?;
+        let key = v.keys.get(&v.current).ok_or(VaultError::NotFound)?;
+        Ok((v.current, crate::shared::grant(recipient_public, id, v.current, key)?))
+    }
+
+    /// A new key generation (after someone is removed). Every item is re-sealed
+    /// under it; the caller stores those and grants the new key to whoever stays.
+    pub fn shared_rotate(&mut self, id: &[u8; 16]) -> Result<(u16, Vec<u8>, Vec<Saved>)> {
+        let me = self.sharing_public_key()?;
+        let v = self.shared.get_mut(id).ok_or(VaultError::NotFound)?;
+        let generation = v.current.checked_add(1).ok_or(VaultError::InvalidInput("generation overflow"))?;
+        let key = crate::shared::new_key()?;
+        let mut resealed = Vec::with_capacity(v.items.len());
+        for (item_id, e) in &v.items {
+            let envelope = crate::shared::seal_item(&key, id, item_id, e.revision, generation, &e.record)?;
+            resealed.push(Saved { id: *item_id, revision: e.revision, envelope });
+        }
+        let grant = crate::shared::grant(&me, id, generation, &key)?;
+        v.keys.insert(generation, key);
+        v.current = generation;
+        Ok((generation, grant, resealed))
+    }
+
+    pub fn shared_generation(&self, id: &[u8; 16]) -> Result<u16> {
+        Ok(self.shared(id)?.current)
+    }
+
+    pub fn shared_seal_name(&self, id: &[u8; 16], name: &str) -> Result<(u16, Vec<u8>)> {
+        let v = self.shared(id)?;
+        let key = v.keys.get(&v.current).ok_or(VaultError::NotFound)?;
+        Ok((v.current, crate::shared::seal_name(key, id, v.current, name)?))
+    }
+
+    pub fn shared_open_name(&self, id: &[u8; 16], generation: u16, sealed: &[u8]) -> Result<String> {
+        crate::shared::open_name(self.shared_key(id, generation)?, id, generation, sealed)
+    }
+
+    /// Admit an item pulled from the server, against the revision and generation the server listed.
+    pub fn shared_load_item(
+        &mut self,
+        id: &[u8; 16],
+        item_id: &[u8; 16],
+        revision: u64,
+        generation: u16,
+        envelope: &[u8],
+    ) -> Result<()> {
+        let record = crate::shared::open_item(self.shared_key(id, generation)?, id, item_id, revision, generation, envelope)?;
+        let v = self.shared.get_mut(id).ok_or(VaultError::NotFound)?;
+        v.items.insert(*item_id, Entry { revision, record });
+        Ok(())
+    }
+
+    pub fn shared_save(&mut self, id: &[u8; 16], item_id: Option<[u8; 16]>, input: &RecordInput, now_ms: u64) -> Result<Saved> {
+        // Field limits are checked when the record is encoded (Record::encode_padded), as for personal items.
+        let v = self.shared.get(id).ok_or(VaultError::NotFound)?;
+        let (item_id, revision, created_at) = match item_id {
+            Some(i) => {
+                let e = v.items.get(&i).ok_or(VaultError::NotFound)?;
+                (i, e.revision.checked_add(1).ok_or(VaultError::InvalidInput("revision overflow"))?, e.record.created_at)
+            }
+            None => (rng::uuid_v7(now_ms)?, 1, now_ms),
+        };
+        let record = Record {
+            title: input.title.clone(),
+            username: input.username.clone(),
+            password: input.password.clone(),
+            url: input.url.clone(),
+            notes: input.notes.clone(),
+            tags: input.tags.iter().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()).collect(),
+            created_at,
+            updated_at: now_ms,
+            guarded: Vec::new(),
+        };
+        let generation = v.current;
+        let key = v.keys.get(&generation).ok_or(VaultError::NotFound)?;
+        let envelope = crate::shared::seal_item(key, id, &item_id, revision, generation, &record)?;
+        let v = self.shared.get_mut(id).ok_or(VaultError::NotFound)?;
+        v.items.insert(item_id, Entry { revision, record });
+        Ok(Saved { id: item_id, revision, envelope })
+    }
+
+    /// Remove an item here; returns the revision its tombstone takes.
+    pub fn shared_remove(&mut self, id: &[u8; 16], item_id: &[u8; 16]) -> Result<u64> {
+        let v = self.shared.get_mut(id).ok_or(VaultError::NotFound)?;
+        let e = v.items.remove(item_id).ok_or(VaultError::NotFound)?;
+        e.revision.checked_add(1).ok_or(VaultError::InvalidInput("revision overflow"))
+    }
+
+    pub fn shared_search(&self, id: &[u8; 16], query: &str) -> Result<Vec<Summary>> {
+        let q = query.trim().to_lowercase();
+        let mut out: Vec<Summary> = self
+            .shared(id)?
+            .items
+            .iter()
+            .filter(|(_, e)| {
+                q.is_empty() || {
+                    let r = &e.record;
+                    r.title.to_lowercase().contains(&q) || r.username.to_lowercase().contains(&q) || r.url.to_lowercase().contains(&q)
+                }
+            })
+            .map(|(item_id, e)| Summary {
+                id: id_to_text(item_id),
+                title: e.record.title.clone(),
+                username: e.record.username.clone(),
+                url: e.record.url.clone(),
+                updated_at: e.record.updated_at,
+                guarded: false,
+            })
+            .collect();
+        out.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.id.cmp(&b.id)));
+        Ok(out)
+    }
+
+    pub fn shared_view(&self, id: &[u8; 16], item_id: &[u8; 16]) -> Result<RecordView<'_>> {
+        let e = self.shared(id)?.items.get(item_id).ok_or(VaultError::NotFound)?;
+        let r = &e.record;
+        Ok(RecordView {
+            id: id_to_text(item_id),
+            title: &r.title,
+            username: &r.username,
+            url: &r.url,
+            notes: &r.notes,
+            tags: &r.tags,
+            has_password: !r.password.is_empty(),
+            revision: e.revision,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+            guarded: false,
+        })
+    }
+
+    pub fn shared_reveal(&self, id: &[u8; 16], item_id: &[u8; 16]) -> Result<&str> {
+        Ok(&self.shared(id)?.items.get(item_id).ok_or(VaultError::NotFound)?.record.password)
+    }
+
+    /// Access ended (removed, or the shared vault was deleted): drop its keys and items.
+    pub fn shared_forget(&mut self, id: &[u8; 16]) {
+        self.shared.remove(id);
     }
 }
 

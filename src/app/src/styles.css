@@ -2785,3 +2785,23 @@ button.secondary-strong:hover {
 .invite-link button {
   align-self: flex-start;
 }
+
+/* Shared vaults */
+.org-people .who code.shown {
+  margin-top: 4px;
+  word-break: break-all;
+  user-select: all;
+}
+.shared-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.shared-editor .row.tight input {
+  flex: 1;
+  min-width: 0;
+}
+.muted.small,
+p.small {
+  font-size: 13px;
+}
